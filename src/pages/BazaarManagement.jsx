@@ -46,8 +46,8 @@ const BazaarManagement = () => {
   const [editIndex, setEditIndex] = useState(null)
   const [loading, setLoading] = useState(false)
   const [searchText, setSearchText] = useState('')
-  const [filterAnnouncement, setFilterAnnouncement] = useState(null)
-  const [filterStatus, setFilterStatus] = useState(null)
+  const [filterAnnouncement, setFilterAnnouncement] = useState([])
+  const [filterStatus, setFilterStatus] = useState([])
   const [editingRegistration, setEditingRegistration] = useState(null)
   const [filterParticipation, setFilterParticipation] = useState('all')
   const [fixModalOpen, setFixModalOpen] = useState(false)
@@ -158,7 +158,7 @@ const BazaarManagement = () => {
   }
 
   const handleCheckMissingRegistrations = async () => {
-    if (!filterAnnouncement?.value) {
+    if (!filterAnnouncement || filterAnnouncement.length === 0) {
       Swal.fire('Error', 'Pilih bazaar terlebih dahulu untuk memulai pengecekan.', 'error')
       return
     }
@@ -176,7 +176,7 @@ const BazaarManagement = () => {
         const anns = item?.data?.announcements || []
         const regs = item?.data?.registrations || []
 
-        const isMatched = anns.some(a => a?.id === filterAnnouncement.value)
+        const isMatched = anns.some(a => filterAnnouncement.some(f => a?.id === f.value))
         if (isMatched) {
           freshRegistrations = regs
           break
@@ -201,7 +201,7 @@ const BazaarManagement = () => {
       for (const log of logs) {
         const after = log.data_after ? JSON.parse(log.data_after) : null
         if (!after) continue
-        if (after.announcementId !== filterAnnouncement.value) continue
+        if (!filterAnnouncement.some(f => after.announcementId === f.value)) continue
         const key = `${after.announcementId}|${after.supplierName}`
         if (!seen.has(key) && !existingMap.has(key)) {
           found.push(after)
@@ -728,8 +728,8 @@ const BazaarManagement = () => {
     const matchSearch = (announcementTitle || '').toLowerCase().includes(loweredSearch) ||
       ((item?.supplierName || '').toLowerCase().includes(loweredSearch)) ||
       ((item?.notes || '').toLowerCase().includes(loweredSearch))
-    const matchAnnouncement = filterAnnouncement ? item?.announcementId === filterAnnouncement.value : true
-    const matchStatus = filterStatus ? item?.status === filterStatus.value : true
+    const matchAnnouncement = filterAnnouncement.length > 0 ? filterAnnouncement.some(f => item?.announcementId === f.value) : true
+    const matchStatus = filterStatus.length > 0 ? filterStatus.some(f => item?.status === f.value) : true
     const matchParticipation =
       filterParticipation === 'all' ? true :
         filterParticipation === 'online' ? item?.participateOnline :
@@ -868,7 +868,7 @@ const BazaarManagement = () => {
       const link = document.createElement('a')
       const url = URL.createObjectURL(blob)
       link.setAttribute('href', url)
-      const filename = filterAnnouncement ? `Pendaftaran Bazaar - ${filterAnnouncement.label}_${moment().format('YYYY-MM-DD_HH-mm')}.csv` : `Pendaftaran Semua Bazaar_${moment().format('YYYY-MM-DD_HH-mm')}.csv`
+      const filename = filterAnnouncement.length > 0 ? `Pendaftaran Bazaar - ${filterAnnouncement.map(f => f.label).join(', ')}_${moment().format('YYYY-MM-DD_HH-mm')}.csv` : `Pendaftaran Semua Bazaar_${moment().format('YYYY-MM-DD_HH-mm')}.csv`
       link.setAttribute('download', filename)
       link.style.visibility = 'hidden'
       document.body.appendChild(link)
@@ -898,8 +898,8 @@ const BazaarManagement = () => {
           </Button>
           <Button className="me-3" color="danger" onClick={() => {
             setSearchText('')
-            setFilterAnnouncement(null)
-            setFilterStatus(null)
+            setFilterAnnouncement([])
+            setFilterStatus([])
             setFilterParticipation('')
           }} disabled={loading}>
             Reset Filter
@@ -974,6 +974,7 @@ const BazaarManagement = () => {
             placeholder="🔽 Filter Bazaar"
             isClearable
             isSearchable
+            isMulti
             value={filterAnnouncement}
             onChange={setFilterAnnouncement}
             isDisabled={loading}
@@ -985,6 +986,7 @@ const BazaarManagement = () => {
             placeholder="🔽 Filter Status"
             isClearable
             isSearchable
+            isMulti
             value={filterStatus}
             onChange={setFilterStatus}
             isDisabled={loading}

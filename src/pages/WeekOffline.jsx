@@ -51,17 +51,17 @@ const WeekOffline = () => {
   const [editingOrderIds, setEditingOrderIds] = useState([])
   const [produkOptions, setProdukOptions] = useState([])
   const [searchText, setSearchText] = useState('')
-  const [selectedPemesan, setSelectedPemesan] = useState(null)
+  const [selectedPemesan, setSelectedPemesan] = useState([])
   const [loading, setLoading] = useState(false)
-  const [selectedWeek, setSelectedWeek] = useState(null)
-  const [selectedStatus, setSelectedStatus] = useState(null)
-  const [selectedMethod, setSelectedMethod] = useState(null)
+  const [selectedWeek, setSelectedWeek] = useState([])
+  const [selectedStatus, setSelectedStatus] = useState([])
+  const [selectedMethod, setSelectedMethod] = useState([])
   const [orderModalOpen, setOrderModalOpen] = useState(false)
   const [detailModalOpen, setDetailModalOpen] = useState(false)
   const [detailRow, setDetailRow] = useState(null)
   const [detailSearchText, setDetailSearchText] = useState('')
-  const [detailSelectedStatus, setDetailSelectedStatus] = useState(null)
-  const [detailSelectedMethod, setDetailSelectedMethod] = useState(null)
+  const [detailSelectedStatus, setDetailSelectedStatus] = useState([])
+  const [detailSelectedMethod, setDetailSelectedMethod] = useState([])
   const [expandedRows, setExpandedRows] = useState(new Set())
   const [showPemesanSuggestions, setShowPemesanSuggestions] = useState(false)
 
@@ -629,8 +629,8 @@ const WeekOffline = () => {
   const handleShowDetails = (group) => {
     setDetailRow(group)
     setDetailSearchText('')
-    setDetailSelectedStatus(null)
-    setDetailSelectedMethod(null)
+    setDetailSelectedStatus([])
+    setDetailSelectedMethod([])
     setDetailModalOpen(true)
   }
 
@@ -1065,13 +1065,13 @@ const WeekOffline = () => {
   const filtered = groupedOrders.filter(row => {
     const concatenated = [row.pemesan, row.week, row.status, row.method, row.items.map(i => i.produkLabel).join(' ')].join(' ').toLowerCase()
     const matchSearch = concatenated.includes(searchText.toLowerCase())
-    const matchPemesan = selectedPemesan ? row.pemesan === selectedPemesan.value : true
-    const matchWeek = selectedWeek ? row.week === selectedWeek.value : true
-    const matchStatus = selectedStatus
-      ? (row.status === selectedStatus.value || row.items.some(item => item.status === selectedStatus.value))
+    const matchPemesan = selectedPemesan.length > 0 ? selectedPemesan.some(f => row.pemesan === f.value) : true
+    const matchWeek = selectedWeek.length > 0 ? selectedWeek.some(f => row.week === f.value) : true
+    const matchStatus = selectedStatus.length > 0
+      ? (selectedStatus.some(f => row.status === f.value) || row.items.some(item => selectedStatus.some(f => item.status === f.value)))
       : true
-    const matchMethod = selectedMethod
-      ? (row.method === selectedMethod.value || row.items.some(item => item.method === selectedMethod.value))
+    const matchMethod = selectedMethod.length > 0
+      ? (selectedMethod.some(f => row.method === f.value) || row.items.some(item => selectedMethod.some(f => item.method === f.value)))
       : true
     return matchSearch && matchPemesan && matchWeek && matchStatus && matchMethod
   })
@@ -1111,8 +1111,8 @@ const WeekOffline = () => {
           item.catatan
         ].join(' ').toLowerCase()
         const matchSearch = concatenated.includes(search)
-        const matchStatus = detailSelectedStatus ? item.status === detailSelectedStatus.value : true
-        const matchMethod = detailSelectedMethod ? item.method === detailSelectedMethod.value : true
+        const matchStatus = detailSelectedStatus.length > 0 ? detailSelectedStatus.some(f => item.status === f.value) : true
+        const matchMethod = detailSelectedMethod.length > 0 ? detailSelectedMethod.some(f => item.method === f.value) : true
         return matchSearch && matchStatus && matchMethod
       })
       .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
@@ -1445,10 +1445,10 @@ const WeekOffline = () => {
           </Button>
           <Button color="danger" onClick={() => {
             setSearchText('')
-            setSelectedPemesan(null)
-            setSelectedWeek(null)
-            setSelectedStatus(null)
-            setSelectedMethod(null)
+            setSelectedPemesan([])
+            setSelectedWeek([])
+            setSelectedStatus([])
+            setSelectedMethod([])
           }} disabled={loading}>
             Reset Filter
           </Button>
@@ -1469,6 +1469,7 @@ const WeekOffline = () => {
               options={uniquePemesanOptions}
               isClearable
               isSearchable
+              isMulti
               placeholder="🔽 Filter pemesan"
               value={selectedPemesan}
               onChange={setSelectedPemesan}
@@ -1482,6 +1483,7 @@ const WeekOffline = () => {
                   options={statusOptions}
                   isClearable
                   isSearchable
+                  isMulti
                   placeholder="🔽 Filter status"
                   value={selectedStatus}
                   onChange={setSelectedStatus}
@@ -1493,6 +1495,7 @@ const WeekOffline = () => {
                   options={methodOptions}
                   isClearable
                   isSearchable
+                  isMulti
                   placeholder="🔽 Filter method"
                   value={selectedMethod}
                   onChange={setSelectedMethod}
@@ -1508,6 +1511,7 @@ const WeekOffline = () => {
                   options={uniqueWeekOptions}
                   isClearable
                   isSearchable
+                  isMulti
                   placeholder="🔽 Filter minggu"
                   value={selectedWeek}
                   onChange={setSelectedWeek}
@@ -1519,6 +1523,7 @@ const WeekOffline = () => {
                   options={statusOptions}
                   isClearable
                   isSearchable
+                  isMulti
                   placeholder="🔽 Filter status"
                   value={selectedStatus}
                   onChange={setSelectedStatus}
@@ -1530,6 +1535,7 @@ const WeekOffline = () => {
                   options={methodOptions}
                   isClearable
                   isSearchable
+                  isMulti
                   placeholder="🔽 Filter method"
                   value={selectedMethod}
                   onChange={setSelectedMethod}
@@ -1874,6 +1880,7 @@ const WeekOffline = () => {
                 options={statusOptions}
                 isClearable
                 isSearchable
+                isMulti
                 placeholder="Filter status"
                 value={detailSelectedStatus}
                 onChange={setDetailSelectedStatus}
@@ -1885,6 +1892,7 @@ const WeekOffline = () => {
                 options={methodOptions}
                 isClearable
                 isSearchable
+                isMulti
                 placeholder="Filter method"
                 value={detailSelectedMethod}
                 onChange={setDetailSelectedMethod}

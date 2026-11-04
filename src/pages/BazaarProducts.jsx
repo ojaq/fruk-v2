@@ -15,8 +15,8 @@ const BazaarProducts = () => {
   const [loading, setLoading] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [imagePreview, setImagePreview] = useState({ open: false, url: '' })
-  const [supplierFilter, setSupplierFilter] = useState(null)
-  const [jenisFilter, setJenisFilter] = useState(null)
+  const [supplierFilter, setSupplierFilter] = useState([])
+  const [jenisFilter, setJenisFilter] = useState([])
 
   const announcementOptions = useMemo(() => (
     (bazaarData.announcements || []).map(a => ({
@@ -98,8 +98,8 @@ const BazaarProducts = () => {
   const jenisOptions = Array.from(new Set(filteredProducts.map(p => p.jenisProduk))).map(j => ({ label: j, value: j }))
 
   const filteredByDropdowns = filteredProducts.filter(item => {
-    if (supplierFilter && item.supplierName !== supplierFilter.value) return false
-    if (jenisFilter && item.jenisProduk !== jenisFilter.value) return false
+    if (supplierFilter.length > 0 && !supplierFilter.some(f => item.supplierName === f.value)) return false
+    if (jenisFilter.length > 0 && !jenisFilter.some(f => item.jenisProduk === f.value)) return false
     return true
   })
 
@@ -292,8 +292,8 @@ const BazaarProducts = () => {
           </Button>
           <Button color="danger" className="me-2" onClick={() => {
             setSearchText('');
-            setSupplierFilter(null);
-            setJenisFilter(null);
+            setSupplierFilter([]);
+            setJenisFilter([]);
             setParticipationFilter('all');
           }}>
             Reset Filter
@@ -325,6 +325,7 @@ const BazaarProducts = () => {
               onChange={setSupplierFilter}
               isClearable
               isSearchable
+              isMulti
               placeholder="Semua Supplier"
               isDisabled={loading}
             />
@@ -339,6 +340,7 @@ const BazaarProducts = () => {
               onChange={setJenisFilter}
               isClearable
               isSearchable
+              isMulti
               placeholder="Semua Jenis"
               isDisabled={loading}
             />

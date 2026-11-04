@@ -15,8 +15,8 @@ const SupplierInvoice = () => {
   const { orders, weeks, registeredUsers } = useAuth()
   const [grouped, setGrouped] = useState([])
   const [searchText, setSearchText] = useState('')
-  const [selectedSupplier, setSelectedSupplier] = useState(null)
-  const [selectedChannel, setSelectedChannel] = useState(null)
+  const [selectedSupplier, setSelectedSupplier] = useState([])
+  const [selectedChannel, setSelectedChannel] = useState([])
 
   const highlightText = (text, search) => {
     if (!search) return text
@@ -236,7 +236,7 @@ const SupplierInvoice = () => {
     let grandTotalQty = 0
     let grandTotal = 0
 
-    grouped.forEach(group => {
+    filteredGrouped.forEach(group => {
       let firstRow = true
 
       group.items.forEach(item => {
@@ -333,8 +333,8 @@ const SupplierInvoice = () => {
   }
 
   const filteredGrouped = grouped.filter(group => {
-    const matchSupplier = selectedSupplier ? group.supplier === selectedSupplier.value : true
-    const matchChannel = selectedChannel ? group.channel === selectedChannel.value : true
+    const matchSupplier = selectedSupplier.length > 0 ? selectedSupplier.some(f => group.supplier === f.value) : true
+    const matchChannel = selectedChannel.length > 0 ? selectedChannel.some(f => group.channel === f.value) : true
     const matchSearch = searchText
       ? group.items.some(item =>
         Object.values(item).some(val =>
@@ -357,8 +357,8 @@ const SupplierInvoice = () => {
             className="me-2"
             onClick={() => {
               setSearchText('')
-              setSelectedSupplier(null)
-              setSelectedChannel(null)
+              setSelectedSupplier([])
+              setSelectedChannel([])
             }}
           >
             Reset Filter
@@ -387,6 +387,7 @@ const SupplierInvoice = () => {
             placeholder="🔽 Filter Supplier"
             isClearable
             isSearchable
+            isMulti
             value={selectedSupplier}
             onChange={setSelectedSupplier}
           />
@@ -399,6 +400,7 @@ const SupplierInvoice = () => {
             ]}
             placeholder="🌐 Filter Channel"
             isClearable
+            isMulti
             value={selectedChannel}
             onChange={setSelectedChannel}
           />

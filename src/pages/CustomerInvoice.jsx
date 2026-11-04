@@ -17,9 +17,9 @@ const CustomerInvoice = () => {
   const { orders, weeks, weekData } = useAuth()
   const [grouped, setGrouped] = useState([])
   const [searchText, setSearchText] = useState('')
-  const [selectedPemesan, setSelectedPemesan] = useState(null)
-  const [selectedStatus, setSelectedStatus] = useState(null)
-  const [selectedChannel, setSelectedChannel] = useState(null)
+  const [selectedPemesan, setSelectedPemesan] = useState([])
+  const [selectedStatus, setSelectedStatus] = useState([])
+  const [selectedChannel, setSelectedChannel] = useState([])
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false)
   const [selectedInvoiceRow, setSelectedInvoiceRow] = useState(null)
   const [invoiceMethod, setInvoiceMethod] = useState('transfer')
@@ -268,7 +268,7 @@ const CustomerInvoice = () => {
     let grandTotalQty = 0
     let grandTotalBayar = 0
 
-    grouped.forEach(group => {
+    filteredGrouped.forEach(group => {
       let totalQty = 0
       let totalBayar = 0
       let firstRow = true
@@ -350,10 +350,10 @@ const CustomerInvoice = () => {
     .map(value => ({ label: value, value }))
 
   const filteredGrouped = grouped.filter(group => {
-    const matchPemesan = selectedPemesan ? group.pemesan === selectedPemesan.value : true
+    const matchPemesan = selectedPemesan.length > 0 ? selectedPemesan.some(f => group.pemesan === f.value) : true
     const matchSearch = searchText ? group.items.some(item => Object.values(item).some(val => String(val).toLowerCase().includes(searchText.toLowerCase()))) : true
-    const matchStatus = selectedStatus ? group.items.some(item => item.rawStatus === selectedStatus.value) : true
-    const matchChannel = selectedChannel ? group.items.some(item => item.rawChannel === selectedChannel.value) : true
+    const matchStatus = selectedStatus.length > 0 ? selectedStatus.some(f => group.items.some(item => item.rawStatus === f.value)) : true
+    const matchChannel = selectedChannel.length > 0 ? selectedChannel.some(f => group.items.some(item => item.rawChannel === f.value)) : true
     return (
       matchPemesan &&
       matchSearch &&
@@ -374,9 +374,9 @@ const CustomerInvoice = () => {
             className="me-2"
             onClick={() => {
               setSearchText('')
-              setSelectedPemesan(null)
-              setSelectedStatus(null)
-              setSelectedChannel(null)
+              setSelectedPemesan([])
+              setSelectedStatus([])
+              setSelectedChannel([])
             }}
           >
             Reset Filter
@@ -402,6 +402,7 @@ const CustomerInvoice = () => {
             placeholder="🔽 Filter pemesan"
             isClearable
             isSearchable
+            isMulti
             value={selectedPemesan}
             onChange={setSelectedPemesan}
           />
@@ -414,6 +415,7 @@ const CustomerInvoice = () => {
             ]}
             placeholder="🔽 Filter status"
             isClearable
+            isMulti
             value={selectedStatus}
             onChange={setSelectedStatus}
           />
@@ -426,6 +428,7 @@ const CustomerInvoice = () => {
             ]}
             placeholder="🔽 Filter bazaar"
             isClearable
+            isMulti
             value={selectedChannel}
             onChange={setSelectedChannel}
           />

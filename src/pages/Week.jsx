@@ -37,11 +37,11 @@ const Week = () => {
   const [editingOrderId, setEditingOrderId] = useState(null)
   const [produkOptions, setProdukOptions] = useState([])
   const [searchText, setSearchText] = useState('')
-  const [selectedPemesan, setSelectedPemesan] = useState(null)
+  const [selectedPemesan, setSelectedPemesan] = useState([])
   const [loading, setLoading] = useState(false)
-  const [selectedWeek, setSelectedWeek] = useState(null)
+  const [selectedWeek, setSelectedWeek] = useState([])
   const [orderModalOpen, setOrderModalOpen] = useState(false)
-  const [selectedStatus, setSelectedStatus] = useState(null)
+  const [selectedStatus, setSelectedStatus] = useState([])
 
   const isAllWeek = !activeWeek
 
@@ -494,8 +494,10 @@ const Week = () => {
       const matchSearch = Object.values(row).some(val =>
         String(val).toLowerCase().includes(searchText.toLowerCase())
       )
-      const matchPemesan = selectedPemesan ? row.pemesan === selectedPemesan.value : true
-      return matchSearch && matchPemesan
+      const matchPemesan = selectedPemesan.length > 0 ? selectedPemesan.some(f => row.pemesan === f.value) : true
+      const matchWeek = selectedWeek.length > 0 ? selectedWeek.some(f => row.week === f.value) : true
+      const matchStatus = selectedStatus.length > 0 ? selectedStatus.some(f => row.status === f.value) : true
+      return matchSearch && matchPemesan && matchWeek && matchStatus
     })
     const selected = filteredRows[index]
     const result = await Swal.fire({
@@ -583,9 +585,9 @@ const Week = () => {
 
   const filtered = data.filter(row => {
     const matchSearch = Object.values(row).some(val => String(val).toLowerCase().includes(searchText.toLowerCase()))
-    const matchPemesan = selectedPemesan ? row.pemesan === selectedPemesan.value : true
-    const matchWeek = selectedWeek ? row.week === selectedWeek.value : true
-    const matchStatus = selectedStatus ? row.status === selectedStatus.value : true
+    const matchPemesan = selectedPemesan.length > 0 ? selectedPemesan.some(f => row.pemesan === f.value) : true
+    const matchWeek = selectedWeek.length > 0 ? selectedWeek.some(f => row.week === f.value) : true
+    const matchStatus = selectedStatus.length > 0 ? selectedStatus.some(f => row.status === f.value) : true
     return matchSearch && matchPemesan && matchWeek && matchStatus
   })
 
@@ -627,9 +629,9 @@ const Week = () => {
           </Button>
           <Button color="danger" className="me-3 mb-2 mb-md-0" onClick={() => {
             setSearchText('')
-            setSelectedPemesan(null)
-            setSelectedWeek(null)
-            setSelectedStatus(null)
+            setSelectedPemesan([])
+            setSelectedWeek([])
+            setSelectedStatus([])
           }} disabled={loading}>
             Reset Filter
           </Button>
@@ -650,6 +652,7 @@ const Week = () => {
               options={uniquePemesanOptions}
               isClearable
               isSearchable
+              isMulti
               placeholder="🔽 Filter pemesan"
               value={selectedPemesan}
               onChange={setSelectedPemesan}
@@ -660,6 +663,7 @@ const Week = () => {
             <Select
               options={statusOptions}
               isClearable
+              isMulti
               placeholder="🔽 Filter status"
               value={selectedStatus}
               onChange={setSelectedStatus}
@@ -672,6 +676,7 @@ const Week = () => {
                 options={uniqueWeekOptions}
                 isClearable
                 isSearchable
+                isMulti
                 placeholder="🔽 Filter minggu"
                 value={selectedWeek}
                 onChange={setSelectedWeek}
