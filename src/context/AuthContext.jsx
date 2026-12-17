@@ -770,6 +770,42 @@ export const AuthProvider = ({ children }) => {
     }
   }
 
+  const mergeRegistrations = (rows) => {
+    setRegistrations(prev => {
+      const next = new Map((prev || []).map(r => [r.id, r]))
+      ;(rows || []).forEach(r => next.set(r.id, r))
+      return [...next.values()]
+    })
+  }
+
+  const fetchScopedRegistrations = async (userId) => {
+    try {
+      const [pending, own] = await Promise.all([
+        fetchAllRows(() => supabase
+          .from('registrations')
+          .select(REGISTRATION_LIST_COLUMNS)
+          .eq('is_deleted', false)
+          .eq('status', 'pending')),
+        userId
+          ? fetchAllRows(() => supabase
+              .from('registrations')
+              .select(REGISTRATION_LIST_COLUMNS)
+              .eq('is_deleted', false)
+              .eq('supplier_id', userId))
+          : Promise.resolve([])
+      ])
+      const seen = new Set()
+      const merged = [...pending, ...own].filter(r => {
+        if (!r?.id || seen.has(r.id)) return false
+        seen.add(r.id)
+        return true
+      })
+      mergeRegistrations(merged)
+    } catch (error) {
+      console.error(error)
+    }
+  }
+
   const ensureAnnouncementProducts = async (announcementId) => {
     if (!announcementId || loadedAnnouncementProducts.current.has(announcementId)) return
     try {
@@ -780,11 +816,7 @@ export const AuthProvider = ({ children }) => {
           .eq('is_deleted', false)
           .eq('announcement_id', announcementId)
       )
-      setRegistrations(prev => {
-        const next = new Map((prev || []).map(row => [row.id, row]))
-        data.forEach(row => next.set(row.id, row))
-        return [...next.values()]
-      })
+      mergeRegistrations(data)
       loadedAnnouncementProducts.current.add(announcementId)
     } catch (error) {
       console.error(error)
@@ -827,6 +859,7 @@ export const AuthProvider = ({ children }) => {
 
     setUser(found)
     localStorage.setItem('currentUser', JSON.stringify(found))
+    fetchScopedRegistrations(found.id)
   }
 
   const logout = () => {
@@ -960,15 +993,17 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     const init = async () => {
+      const stored = localStorage.getItem('currentUser')
+      const storedUser = stored ? JSON.parse(stored) : null
+
       await Promise.all([
         fetchUsers(),
         fetchWeeks(),
         fetchAnnouncements(),
-        fetchRegistrations()
+        fetchScopedRegistrations(storedUser?.id)
       ])
 
-      const stored = localStorage.getItem('currentUser')
-      if (stored) setUser(JSON.parse(stored))
+      if (storedUser) setUser(storedUser)
 
       setLoading(false)
     }
@@ -1005,7 +1040,8 @@ export const AuthProvider = ({ children }) => {
       profileModalOpen,
       toggleProfileModal,
       fetchWeeks,
-      fetchAnnouncements
+      fetchAnnouncements,
+      fetchRegistrations
     }}>
       {children}
     </AuthContext.Provider>

@@ -37,7 +37,7 @@ function formatPrice(val) {
 }
 
 const BazaarManagement = () => {
-  const { user, bazaarData, saveBazaarData, registeredUsers /*, logBazaarAction*/ } = useAuth()
+  const { user, bazaarData, saveBazaarData, registeredUsers, fetchRegistrations /*, logBazaarAction*/ } = useAuth()
   const [registrations, setRegistrations] = useState([])
   const [announcements, setAnnouncements] = useState([])
   const [modalOpen, setModalOpen] = useState(false)
@@ -61,6 +61,10 @@ const BazaarManagement = () => {
     status: '',
     adminNotes: ''
   })
+
+  useEffect(() => {
+    fetchRegistrations()
+  }, [])
 
   useEffect(() => {
     if (bazaarData) {

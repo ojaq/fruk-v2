@@ -46,7 +46,7 @@ function formatDateTimeID(dateStr) {
 }
 
 const BazaarAnnouncement = () => {
-  const { user, bazaarData, weekData = [] , fetchAnnouncements, fetchWeeks } = useAuth()
+  const { user, bazaarData, weekData = [] , fetchAnnouncements, fetchWeeks, ensureAnnouncementProducts } = useAuth()
   const [announcements, setAnnouncements] = useState([])
   const [modalOpen, setModalOpen] = useState(false)
   const [viewModalOpen, setViewModalOpen] = useState(false)
@@ -101,6 +101,10 @@ const BazaarAnnouncement = () => {
       setAnnouncements(bazaarData.announcements || [])
     }
   }, [bazaarData])
+
+  useEffect(() => {
+    if (selectedAnnouncement?.id) ensureAnnouncementProducts(selectedAnnouncement.id)
+  }, [selectedAnnouncement?.id])
 
   const handleSave = async () => {
     setLoading(true)
