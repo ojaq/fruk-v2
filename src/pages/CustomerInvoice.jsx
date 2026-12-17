@@ -14,7 +14,7 @@ const CustomerInvoice = () => {
   const { num } = useParams()
   const { currentWeek } = useAppUi()
   const activeWeek = num ? Number(num) : currentWeek
-  const { orders, weeks, weekData } = useAuth()
+  const { orders, weeks, weekData, fetchOrdersForWeek, fetchOrdersByChannel } = useAuth()
   const [grouped, setGrouped] = useState([])
   const [searchText, setSearchText] = useState('')
   const [selectedPemesan, setSelectedPemesan] = useState([])
@@ -36,6 +36,12 @@ const CustomerInvoice = () => {
       .normalize('NFKC')
       .trim()
       .replace(/\s+/g, ' ')
+
+  useEffect(() => {
+    const weekId = weeks.find(w => w.week_code === `W${activeWeek}`)?.id
+    if (!activeWeek) fetchOrdersByChannel()
+    else if (weekId) fetchOrdersForWeek(weekId)
+  }, [weeks, activeWeek])
 
   useEffect(() => {
     const relevant = (orders || []).filter(o => {

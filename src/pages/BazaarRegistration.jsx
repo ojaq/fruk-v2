@@ -81,7 +81,7 @@ function toProductOption(productLike) {
 }
 
 const BazaarRegistration = () => {
-  const { user, users, bazaarData, saveBazaarData, productData } = useAuth()
+  const { user, users, bazaarData, saveBazaarData, productData, fetchProducts, ensureAnnouncementProducts } = useAuth()
   const [registrations, setRegistrations] = useState([])
   const [announcements, setAnnouncements] = useState([])
   const [userProducts, setUserProducts] = useState([])
@@ -111,11 +111,19 @@ const BazaarRegistration = () => {
   const [selectedAnnouncement, setSelectedAnnouncement] = useState(null)
 
   useEffect(() => {
+    if (user?.id) fetchProducts(user.id)
+  }, [user?.id])
+
+  useEffect(() => {
     if (bazaarData) {
       setRegistrations(bazaarData.registrations || [])
       setAnnouncements(bazaarData.announcements || [])
     }
   }, [bazaarData])
+
+  useEffect(() => {
+    if (form.announcementId) ensureAnnouncementProducts(form.announcementId)
+  }, [form.announcementId])
 
   useEffect(() => {
     if (productData[user?.name]) {

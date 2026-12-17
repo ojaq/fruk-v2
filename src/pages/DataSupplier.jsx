@@ -21,7 +21,7 @@ registerPlugin(
 )
 
 const DataSupplier = () => {
-  const { user, productData, saveProductData, registeredUsers } = useAuth()
+  const { user, users, productData, saveProductData, registeredUsers, fetchProducts } = useAuth()
   const { user: targetUser } = useParams()
   const [form, setForm] = useState({
     namaProduk: '',
@@ -40,6 +40,11 @@ const DataSupplier = () => {
   const [editingRow, setEditingRow] = useState(null)
   const username = targetUser || user?.name || ''
   const targetUserData = registeredUsers.find(u => u.name === username)
+  const ownerId = users?.find(u => u.name === username)?.id || (username === user?.name ? user?.id : null)
+
+  useEffect(() => {
+    if (ownerId) fetchProducts(ownerId)
+  }, [ownerId])
 
   const canEdit = user?.role === 'admin' || user?.role === 'dev' || username === user?.name
   const isViewingOwnData = username === user?.name

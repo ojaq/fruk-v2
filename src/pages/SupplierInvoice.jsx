@@ -12,7 +12,7 @@ const SupplierInvoice = () => {
   const { num } = useParams()
   const { currentWeek } = useAppUi()
   const activeWeek = num ? Number(num) : currentWeek
-  const { orders, weeks, registeredUsers } = useAuth()
+  const { orders, weeks, registeredUsers, fetchOrdersForWeek, fetchOrdersByChannel } = useAuth()
   const [grouped, setGrouped] = useState([])
   const [searchText, setSearchText] = useState('')
   const [selectedSupplier, setSelectedSupplier] = useState([])
@@ -23,6 +23,12 @@ const SupplierInvoice = () => {
     const regex = new RegExp(`(${search})`, 'gi')
     return text.replace(regex, '<mark>$1</mark>')
   }
+
+  useEffect(() => {
+    const weekId = weeks.find(w => w.week_code === `W${activeWeek}`)?.id
+    if (!activeWeek) fetchOrdersByChannel()
+    else if (weekId) fetchOrdersForWeek(weekId)
+  }, [weeks, activeWeek])
 
   useEffect(() => {
     const relevant = (orders || [])

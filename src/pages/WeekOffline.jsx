@@ -11,7 +11,7 @@ import { supabase } from '../supabaseClient'
 import ExcelJS from 'exceljs'
 
 const WeekOffline = () => {
-  const { user, users, productData, registeredUsers, bazaarData, createOrder, fetchOrdersForWeek, weeks, orders } = useAuth()
+  const { user, users, productData, registeredUsers, bazaarData, createOrder, fetchOrdersForWeek, fetchOrdersByChannel, ensureAnnouncementProducts, fetchProducts, weeks, orders } = useAuth()
   const { currentWeek } = useAppUi()
   const { num } = useParams()
   const activeWeek = num ? Number(num) : currentWeek
@@ -85,9 +85,23 @@ const WeekOffline = () => {
     name.toLowerCase().includes((form.pemesan || '').toLowerCase())
   )
 
+  useEffect(() => {
+    fetchProducts()
+  }, [])
+
+  useEffect(() => {
+    const weekId = weeks.find(w => w.week_code === sheetName)?.id
+    if (isAllWeek) fetchOrdersByChannel('offline')
+    else if (weekId) fetchOrdersForWeek(weekId)
+  }, [weeks, sheetName, isAllWeek])
+
   const currentAnnouncement = useMemo(() => {
     return (bazaarData.announcements || []).find(a => a.weekCode === sheetName)
   }, [bazaarData, sheetName])
+
+  useEffect(() => {
+    if (currentAnnouncement?.id) ensureAnnouncementProducts(currentAnnouncement.id)
+  }, [currentAnnouncement?.id])
   const approvedRegs = useMemo(() => {
     return (bazaarData.registrations || []).filter(r => r?.announcementId === currentAnnouncement?.id && r?.status === 'approved')
   }, [bazaarData, currentAnnouncement])

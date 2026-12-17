@@ -1,12 +1,17 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import Swal from 'sweetalert2'
+import { fetchAllRows, fetchOrdersList, ORDER_COLUMNS, PRODUCT_COLUMNS } from '../api/query'
 
 const AuthContext = createContext()
 export const useAuth = () => useContext(AuthContext)
 
 const USER_COLUMNS = 'id, name, role, nama_supplier, nama_bank, no_rekening, phone_number, nama_penerima, is_deleted'
-const PRODUCT_COLUMNS = 'id, owner_id, nama_produk, jenis_produk, keterangan, satuan, ukuran, hjk, hpp, image_url, aktif, is_deleted, created_at, updated_at'
+const REGISTRATION_LIST_COLUMNS = `
+  id, announcement_id, supplier_id, status, notes, adminNotes,
+  participate_online, participate_offline, use_same_products, offline_stock,
+  reviewed_by, created_at, updated_at, is_deleted
+`
 const REGISTRATION_COLUMNS = `
   id, announcement_id, supplier_id, status, notes, adminNotes,
   participate_online, participate_offline, use_same_products, offline_stock,
@@ -15,14 +20,6 @@ const REGISTRATION_COLUMNS = `
     id, registration_id, channel, nama_produk, jenis_produk, keterangan,
     satuan, ukuran, hjk, hpp, image_url, offline_stock, product_id,
     is_active, is_deleted, created_at
-  )
-`
-const ORDER_COLUMNS = `
-  id, week_id, announcement_id, registration_id, registration_product_id,
-  supplier_id, channel, pemesan, jumlah, harga_satuan, catatan, bayar,
-  status, method, created_by, last_edited_by, created_at, updated_at, is_deleted,
-  registration_products (
-    id, nama_produk, ukuran, satuan, hjk, hpp
   )
 `
 
@@ -41,6 +38,7 @@ export const AuthProvider = ({ children }) => {
   const [orders, setOrders] = useState([])
 
   const [profileModalOpen, setProfileModalOpen] = useState(false)
+  const loadedAnnouncementProducts = useRef(new Set())
   const toggleProfileModal = () => setProfileModalOpen(prev => !prev)
 
   const fetchUsers = async () => {
@@ -57,17 +55,25 @@ export const AuthProvider = ({ children }) => {
     setUsers(data)
   }
 
-  const fetchProducts = async () => {
-    const { data, error } = await supabase
-      .from('products')
-      .select(PRODUCT_COLUMNS)
-      .eq('is_deleted', false)
-
-    if (error) {
+  const fetchProducts = async (ownerId) => {
+    try {
+      const data = await fetchAllRows(() => {
+        let query = supabase
+          .from('products')
+          .select(PRODUCT_COLUMNS)
+          .eq('is_deleted', false)
+        if (ownerId) query = query.eq('owner_id', ownerId)
+        return query
+      })
+      if (ownerId) {
+        setProducts(prev => [...(prev || []).filter(p => p.owner_id !== ownerId), ...data])
+      } else {
+        setProducts(data)
+      }
+    } catch (error) {
+      console.error(error)
       Swal.fire('Error', 'Gagal mengambil produk', 'error')
-      return
     }
-    setProducts(data)
   }
 
   useEffect(() => {
@@ -160,7 +166,7 @@ export const AuthProvider = ({ children }) => {
       })
 
       await Promise.all(ops)
-      await fetchProducts()
+      await fetchProducts(owner.id)
       Swal.fire('Berhasil', 'Data produk tersimpan', 'success')
     } catch (e) {
       console.error(e)
@@ -694,6 +700,7 @@ export const AuthProvider = ({ children }) => {
         }
       }
 
+      loadedAnnouncementProducts.current = new Set()
       await Promise.all([
         fetchAnnouncements(),
         fetchRegistrations(),
@@ -744,55 +751,66 @@ export const AuthProvider = ({ children }) => {
   }
 
   const fetchRegistrations = async () => {
-    const { data, error } = await supabase
-      .from('registrations')
-      .select(REGISTRATION_COLUMNS)
-      .eq('is_deleted', false)
-
-    if (error) {
+    try {
+      const data = await fetchAllRows(() =>
+        supabase
+          .from('registrations')
+          .select(REGISTRATION_LIST_COLUMNS)
+          .eq('is_deleted', false)
+      )
+      loadedAnnouncementProducts.current = new Set()
+      setRegistrations(data)
+    } catch (error) {
+      console.error(error)
       Swal.fire('Error', 'Gagal mengambil registrasi', 'error')
-      return
     }
-    setRegistrations(data)
   }
 
-  const fetchOrders = async () => {
-    const { data, error } = await supabase
-      .from('orders')
-      .select(ORDER_COLUMNS)
-      .eq('is_deleted', false)
-      .order('created_at', { ascending: false })
-    if (error) {
-      Swal.fire('Error', 'Gagal mengambil order', 'error')
-      return
+  const ensureAnnouncementProducts = async (announcementId) => {
+    if (!announcementId || loadedAnnouncementProducts.current.has(announcementId)) return
+    try {
+      const data = await fetchAllRows(() =>
+        supabase
+          .from('registrations')
+          .select(REGISTRATION_COLUMNS)
+          .eq('is_deleted', false)
+          .eq('announcement_id', announcementId)
+      )
+      setRegistrations(prev => {
+        const next = new Map((prev || []).map(row => [row.id, row]))
+        data.forEach(row => next.set(row.id, row))
+        return [...next.values()]
+      })
+      loadedAnnouncementProducts.current.add(announcementId)
+    } catch (error) {
+      console.error(error)
+      Swal.fire('Error', 'Gagal mengambil produk registrasi', 'error')
     }
-    setOrders(data)
   }
 
   const fetchOrdersForWeek = async (weekId) => {
     if (!weekId) {
-      await fetchOrders()
+      setOrders([])
       return
     }
 
-    const { data, error } = await supabase
-      .from('orders')
-      .select(ORDER_COLUMNS)
-      .eq('week_id', weekId)
-      .eq('is_deleted', false)
-      .order('created_at', { ascending: false })
-
-    if (error) {
+    try {
+      const { data } = await fetchOrdersList({ weekId })
+      setOrders(data)
+    } catch (error) {
+      console.error(error)
       Swal.fire('Error', 'Gagal mengambil order', 'error')
-      return
     }
+  }
 
-    setOrders(prev => {
-      const otherWeekOrders = (prev || []).filter(order => order.week_id !== weekId)
-      return [...(data || []), ...otherWeekOrders].sort(
-        (a, b) => new Date(b.created_at) - new Date(a.created_at)
-      )
-    })
+  const fetchOrdersByChannel = async (channel) => {
+    try {
+      const { data } = await fetchOrdersList({ channel })
+      setOrders(data)
+    } catch (error) {
+      console.error(error)
+      Swal.fire('Error', 'Gagal mengambil order', 'error')
+    }
   }
 
   const login = (name) => {
@@ -940,11 +958,9 @@ export const AuthProvider = ({ children }) => {
     const init = async () => {
       await Promise.all([
         fetchUsers(),
-        fetchProducts(),
         fetchWeeks(),
         fetchAnnouncements(),
-        fetchRegistrations(),
-        fetchOrders()
+        fetchRegistrations()
       ])
 
       const stored = localStorage.getItem('currentUser')
@@ -975,8 +991,10 @@ export const AuthProvider = ({ children }) => {
       register,
       createRegistration,
       createOrder,
-      fetchOrders,
       fetchOrdersForWeek,
+      fetchOrdersByChannel,
+      fetchProducts,
+      ensureAnnouncementProducts,
       saveBazaarData,
       logBazaarAction,
       saveProductData,

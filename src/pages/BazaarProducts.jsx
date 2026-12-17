@@ -5,9 +5,10 @@ import Select from 'react-select'
 import ProductImage from '../components/ProductImage'
 import { useAuth } from '../context/AuthContext'
 import { useAppUi } from '../context/AppUiContext'
+import { fetchOfflineSoldQty } from '../api/query'
 
 const BazaarProducts = () => {
-  const { bazaarData, orders } = useAuth()
+  const { bazaarData, ensureAnnouncementProducts } = useAuth()
   const { currentWeek } = useAppUi()
   const [selectedAnnouncement, setSelectedAnnouncement] = useState(null)
   const [participationFilter, setParticipationFilter] = useState('all')
@@ -17,6 +18,7 @@ const BazaarProducts = () => {
   const [imagePreview, setImagePreview] = useState({ open: false, url: '' })
   const [supplierFilter, setSupplierFilter] = useState([])
   const [jenisFilter, setJenisFilter] = useState([])
+  const [offlineOrdersByProduct, setOfflineOrdersByProduct] = useState(new Map())
 
   const announcementOptions = useMemo(() => (
     (bazaarData.announcements || []).map(a => ({
@@ -37,12 +39,20 @@ const BazaarProducts = () => {
   const effectiveAnnouncement = selectedAnnouncement || announcementOptions.find(opt => opt.value === currentWeekAnnouncement?.id) || null
 
   useEffect(() => {
+    if (effectiveAnnouncement?.value) ensureAnnouncementProducts(effectiveAnnouncement.value)
+  }, [effectiveAnnouncement?.value])
+
+  useEffect(() => {
     if (!effectiveAnnouncement) {
       setProducts([])
+      setOfflineOrdersByProduct(new Map())
       return
     }
 
     setLoading(true)
+    fetchOfflineSoldQty(effectiveAnnouncement.value)
+      .then(setOfflineOrdersByProduct)
+      .catch(() => setOfflineOrdersByProduct(new Map()))
     const regs = (bazaarData.registrations || [])
       .filter(r => r?.announcementId === effectiveAnnouncement.value && r?.status === 'approved')
 
@@ -103,23 +113,6 @@ const BazaarProducts = () => {
     return true
   })
 
-  const offlineOrdersByProduct = useMemo(() => {
-    const map = new Map()
-    const announcementId = effectiveAnnouncement?.value
-    if (!announcementId) return map
-
-      ; (orders || []).forEach(order => {
-        if (order.channel !== 'offline') return
-        if (order.announcement_id !== announcementId) return
-        const productId = order.registration_product_id
-        if (!productId) return
-        const qty = Number(order.jumlah || 0)
-        if (!qty) return
-        map.set(productId, (map.get(productId) || 0) + qty)
-      })
-
-    return map
-  }, [orders, effectiveAnnouncement])
 
   const handleExportCSV = () => {
     const escapeCSV = (value) => {

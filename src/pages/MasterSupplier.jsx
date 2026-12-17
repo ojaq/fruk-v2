@@ -21,7 +21,7 @@ registerPlugin(
 )
 
 const MasterSupplier = () => {
-  const { productData, registeredUsers, user, saveProductData } = useAuth()
+  const { productData, registeredUsers, user, saveProductData, fetchProducts } = useAuth()
   const [combinedData, setCombinedData] = useState([])
   const [searchText, setSearchText] = useState('')
   const [filterSupplier, setFilterSupplier] = useState(null)
@@ -34,6 +34,10 @@ const MasterSupplier = () => {
   const [file, setFile] = useState([])
   const [imagePreview, setImagePreview] = useState({ open: false, url: '' })
   const [editingRow, setEditingRow] = useState(null)
+
+  useEffect(() => {
+    fetchProducts()
+  }, [])
 
   const allProducts = Object.values(productData).flat()
   const uniqueNamaProduk = [...new Set(allProducts.map(d => d.namaProduk))].sort((a, b) => a.localeCompare(b))

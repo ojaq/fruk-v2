@@ -22,9 +22,10 @@ import { useAuth } from '../context/AuthContext'
 import { useAppUi } from '../context/AppUiContext'
 import { useParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
+import { fetchOrdersList, fetchPemesanOptions, useDebouncedValue } from '../api/query'
 
 const Week = () => {
-  const { productData, registeredUsers, bazaarData, createOrder, weeks, orders } = useAuth()
+  const { productData, registeredUsers, bazaarData, createOrder, weeks, ensureAnnouncementProducts, fetchProducts } = useAuth()
   const { currentWeek } = useAppUi()
   const { num } = useParams()
   const activeWeek = num ? Number(num) : currentWeek
@@ -42,12 +43,20 @@ const Week = () => {
   const [selectedWeek, setSelectedWeek] = useState([])
   const [orderModalOpen, setOrderModalOpen] = useState(false)
   const [selectedStatus, setSelectedStatus] = useState([])
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(10)
+  const [totalRows, setTotalRows] = useState(0)
+  const [pemesanOptions, setPemesanOptions] = useState([])
+  const [refreshTick, setRefreshTick] = useState(0)
+  const debouncedSearch = useDebouncedValue(searchText)
 
   const isAllWeek = !activeWeek
 
-  const uniquePemesanThisWeek = !isAllWeek
-    ? [...new Set((data || []).map(d => d.pemesan))].sort((a, b) => a.localeCompare(b))
-    : []
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, selectedPemesan, selectedStatus, selectedWeek, isAllWeek])
+
+  const uniquePemesanThisWeek = pemesanOptions.map(o => o.value)
 
   const statusOptions = [
     { label: 'Lunas', value: 'lunas' },
@@ -101,21 +110,66 @@ const Week = () => {
   }
 
   useEffect(() => {
-    if (isAllWeek) {
-      const sorted = (orders || [])
-        .filter(o => o.channel === 'online')
-        .map(mapOrderRow)
-        .sort((a, b) => (a.pemesan || '').toLowerCase().localeCompare((b.pemesan || '').toLowerCase()))
-      setData(sorted)
-    } else {
-      const weekId = weeks.find(w => w.week_code === sheetName)?.id
-      const filtered = (orders || [])
-        .filter(o => o.week_id === weekId && o.channel === 'online')
-        .map(mapOrderRow)
-        .sort((a, b) => (a.pemesan || '').toLowerCase().localeCompare((b.pemesan || '').toLowerCase()))
-      setData(filtered)
+    fetchProducts()
+  }, [])
+
+  useEffect(() => {
+    if (currentAnnouncement?.id) ensureAnnouncementProducts(currentAnnouncement.id)
+  }, [currentAnnouncement?.id])
+
+  useEffect(() => {
+    fetchPemesanOptions({
+      channel: 'online',
+      weekId: isAllWeek ? null : weeks.find(w => w.week_code === sheetName)?.id
+    }).then(names => {
+      setPemesanOptions(names.map(p => ({ label: p, value: p })))
+    }).catch(() => {
+      setPemesanOptions([])
+    })
+  }, [isAllWeek, weeks, sheetName])
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      setLoading(true)
+      try {
+        const weekId = !isAllWeek
+          ? weeks.find(w => w.week_code === sheetName)?.id
+          : undefined
+        if (!isAllWeek && !weekId) {
+          if (!cancelled) {
+            setData([])
+            setTotalRows(0)
+          }
+          return
+        }
+        const weekIds = isAllWeek && selectedWeek.length
+          ? weeks.filter(w => selectedWeek.some(s => s.value === w.week_code)).map(w => w.id)
+          : undefined
+        const { data, count } = await fetchOrdersList({
+          channel: 'online',
+          search: debouncedSearch,
+          pemesan: selectedPemesan.map(p => p.value),
+          statuses: selectedStatus.map(s => s.value),
+          weekId,
+          weekIds,
+          page,
+          perPage,
+          paginate: true
+        })
+        if (cancelled) return
+        setData((data || []).map(mapOrderRow))
+        setTotalRows(count || 0)
+      } catch (error) {
+        console.error(error)
+        if (!cancelled) Swal.fire('Error', 'Gagal mengambil order', 'error')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
     }
-  }, [orders, weeks, sheetName, isAllWeek])
+    load()
+    return () => { cancelled = true }
+  }, [isAllWeek, debouncedSearch, selectedPemesan, selectedStatus, selectedWeek, page, perPage, weeks, sheetName, refreshTick])
 
   useEffect(() => {
     if (currentAnnouncement) {
@@ -185,7 +239,7 @@ const Week = () => {
     })
   }
 
-  const getExportData = () => {
+  const getExportData = (rows = filtered) => {
     const data = []
     let grandTotal = 0
     let grandTotalQty = 0
@@ -193,7 +247,7 @@ const Week = () => {
     const grouped = []
     const groupMap = new Map()
 
-    filtered.forEach(order => {
+    rows.forEach(order => {
       const pemesan = order.pemesan || 'Tanpa Nama'
       if (!groupMap.has(pemesan)) {
         groupMap.set(pemesan, { pemesan, items: [] })
@@ -269,7 +323,25 @@ const Week = () => {
   }
 
   const handleExportCsv = async () => {
-    const data = getExportData()
+    let exportSource = filtered
+    const weekId = !isAllWeek
+      ? weeks.find(w => w.week_code === sheetName)?.id
+      : undefined
+    const weekIds = isAllWeek && selectedWeek.length
+      ? weeks.filter(w => selectedWeek.some(s => s.value === w.week_code)).map(w => w.id)
+      : undefined
+    if (weekId || isAllWeek) {
+      const { data: rows } = await fetchOrdersList({
+        channel: 'online',
+        search: debouncedSearch,
+        pemesan: selectedPemesan.map(p => p.value),
+        statuses: selectedStatus.map(s => s.value),
+        weekId,
+        weekIds
+      })
+      exportSource = (rows || []).map(mapOrderRow)
+    }
+    const data = getExportData(exportSource)
     if (!data.length) {
       Swal.fire('Info', 'Tidak ada data untuk diekspor', 'info')
       return
@@ -426,6 +498,7 @@ const Week = () => {
           status: form.status || null
         } : r))
         Swal.fire('Berhasil', 'Order berhasil diperbarui', 'success')
+        setRefreshTick(t => t + 1)
       } else {
         await createOrder({
           weekId,
@@ -443,6 +516,7 @@ const Week = () => {
           method: null
         })
         Swal.fire('Berhasil', 'Order berhasil ditambahkan', 'success')
+        setRefreshTick(t => t + 1)
       }
 
       setForm({ pemesan: '', produkLabel: null, catatan: '', jumlah: '', bayar: '', status: null })
@@ -489,17 +563,7 @@ const Week = () => {
     setOrderModalOpen(true)
   }
 
-  const handleDelete = async (index) => {
-    const filteredRows = data.filter(row => {
-      const matchSearch = Object.values(row).some(val =>
-        String(val).toLowerCase().includes(searchText.toLowerCase())
-      )
-      const matchPemesan = selectedPemesan.length > 0 ? selectedPemesan.some(f => row.pemesan === f.value) : true
-      const matchWeek = selectedWeek.length > 0 ? selectedWeek.some(f => row.week === f.value) : true
-      const matchStatus = selectedStatus.length > 0 ? selectedStatus.some(f => row.status === f.value) : true
-      return matchSearch && matchPemesan && matchWeek && matchStatus
-    })
-    const selected = filteredRows[index]
+  const handleDelete = async (selected) => {
     const result = await Swal.fire({
       title: `Hapus data \n "${selected.pemesan} - ${selected.produkLabel}"?`,
       text: 'Anda akan menghapus data ini.',
@@ -517,6 +581,7 @@ const Week = () => {
       if (error) throw error
 
       setData(prev => prev.filter(r => r.id !== selected.id))
+      setRefreshTick(t => t + 1)
       Swal.fire('Dihapus!', 'Data berhasil dihapus.', 'success')
     } catch (error) {
       console.error('Error deleting order:', error)
@@ -561,18 +626,12 @@ const Week = () => {
     {
       name: 'Aksi',
       cell: (row) => {
-        const filteredIndex = filtered.findIndex(f =>
-          f.pemesan === row.pemesan &&
-          f.produkLabel === row.produkLabel &&
-          f.jumlah === row.jumlah &&
-          f.catatan === row.catatan
-        )
         return (
           <>
             <Button size="sm" color="warning" className="me-1" onClick={() => handleEdit(row)} disabled={loading || isAllWeek}>
               <Edit size={16} />
             </Button>
-            <Button size="sm" color="danger" onClick={() => handleDelete(filteredIndex)} disabled={loading}>
+            <Button size="sm" color="danger" onClick={() => handleDelete(row)} disabled={loading}>
               <Trash2 size={16} />
             </Button>
           </>
@@ -583,22 +642,20 @@ const Week = () => {
     }
   ]
 
-  const filtered = data.filter(row => {
-    const matchSearch = Object.values(row).some(val => String(val).toLowerCase().includes(searchText.toLowerCase()))
-    const matchPemesan = selectedPemesan.length > 0 ? selectedPemesan.some(f => row.pemesan === f.value) : true
-    const matchWeek = selectedWeek.length > 0 ? selectedWeek.some(f => row.week === f.value) : true
-    const matchStatus = selectedStatus.length > 0 ? selectedStatus.some(f => row.status === f.value) : true
-    return matchSearch && matchPemesan && matchWeek && matchStatus
-  })
+  const filtered = data
 
-  const uniquePemesanOptions = [...new Set(data.map(d => d.pemesan))].map(p => ({
-    label: p,
-    value: p
-  }))
+  const uniquePemesanOptions = pemesanOptions.length
+    ? pemesanOptions
+    : [...new Set(data.map(d => d.pemesan))].map(p => ({
+      label: p,
+      value: p
+    }))
 
   const uniqueWeekOptions = isAllWeek
-    ? [...new Set(data.map(d => d.week))]
-      .sort((a, b) => Number(a.replace('W', '')) - Number(b.replace('W', '')))
+    ? (weeks || [])
+      .map(w => w.week_code)
+      .filter(Boolean)
+      .sort((a, b) => Number(String(a).replace('W', '')) - Number(String(b).replace('W', '')))
       .map(w => ({ label: w, value: w }))
     : []
 
@@ -793,8 +850,15 @@ const Week = () => {
           columns={columns}
           data={filtered}
           pagination
-          paginationPerPage={10}
+          paginationServer
+          paginationTotalRows={totalRows}
+          paginationPerPage={perPage}
           paginationRowsPerPageOptions={[10, 25, 50, 100]}
+          onChangePage={nextPage => setPage(nextPage)}
+          onChangeRowsPerPage={(nextPerPage, nextPage) => {
+            setPerPage(nextPerPage)
+            setPage(nextPage)
+          }}
           noDataComponent="Belum ada data"
           highlightOnHover
           responsive

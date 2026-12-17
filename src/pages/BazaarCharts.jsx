@@ -3,6 +3,7 @@ import { Row, Col, Card, CardBody, CardHeader, Input, Button, Nav, NavItem, NavL
 import Select from 'react-select'
 import ReactECharts from 'echarts-for-react'
 import { useAuth } from '../context/AuthContext'
+import { fetchChartMetrics } from '../api/query'
 
 const MEDALS = ['🥇', '🥈', '🥉']
 
@@ -30,18 +31,6 @@ const TopList = ({ title, data, valueKey = 'value', labelKey = 'label' }) => {
   )
 }
 
-const parseMoney = (val) => {
-  if (val == null) return 0
-  if (typeof val === 'number') return val
-  const cleaned = String(val).replace(/[^0-9\-,.]/g, '')
-  const asNum = Number(cleaned.replace(/,/g, ''))
-  return isNaN(asNum) ? 0 : asNum
-}
-const getAdjustedPrice = (val) => {
-  const raw = parseMoney(val)
-  if (!raw || raw <= 0) return 0
-  return raw < 1000 ? raw * 1000 : raw
-}
 const formatNumber = (n) => {
   if (!isFinite(n)) return '-'
   return Math.round(n).toLocaleString('id-ID')
@@ -69,7 +58,7 @@ const wrapLabelWords = (text, maxChars = 20) => {
 }
 
 const BazaarCharts = () => {
-  const { productData, orders, weeks } = useAuth()
+  const { weeks } = useAuth()
 
   const weekCodes = useMemo(() => (weeks || [])
     .map(w => w.week_code)
@@ -84,104 +73,39 @@ const BazaarCharts = () => {
   const [chartType, setChartType] = useState('bar')
   const [activeTab, setActiveTab] = useState('items')
 
-  const weekById = useMemo(() => {
-    const map = {}
-      ; (weeks || []).forEach(w => {
-        if (w?.id && w.week_code) map[w.id] = w.week_code
+  const [metrics, setMetrics] = useState({})
+  const [loading, setLoading] = useState(false)
+
+  const selectedWeekId = useMemo(() => {
+    if (!selectedWeek || selectedWeek.value === 'ALL') return null
+    return (weeks || []).find(w => w.week_code === selectedWeek.value)?.id || null
+  }, [selectedWeek, weeks])
+
+  useEffect(() => {
+    if (selectedWeek?.value !== 'ALL' && weeks && !selectedWeekId) return
+    let cancelled = false
+    setLoading(true)
+    fetchChartMetrics({ weekId: selectedWeekId, topN })
+      .then(data => {
+        if (!cancelled) setMetrics(data || {})
       })
-    return map
-  }, [weeks])
-
-  const allRows = useMemo(() => {
-    if (!orders) return []
-    return (orders || []).map(row => ({
-      ...row,
-      week: weekById[row.week_id] || '',
-      produkLabel: row.produkLabel || (row.registration_products ? `${row.registration_products.nama_produk || ''} ${row.registration_products.ukuran || ''} ${row.registration_products.satuan || ''}`.trim() : ''),
-      jumlah: Number(row.jumlah || 0),
-      bayar: Number(row.bayar || 0)
-    })).filter(row => {
-      if (!selectedWeek || selectedWeek.value === 'ALL') return true
-      return (row.week || '').toLowerCase() === (selectedWeek.value || '').toLowerCase()
-    })
-  }, [orders, selectedWeek, weekById])
-
-  const normalized = useMemo(() => allRows.map(r => {
-    const jumlah = Number(r?.jumlah) || 0
-    const bayar = parseMoney(r?.bayar) || 0
-    return {
-      ...r,
-      jumlah,
-      bayar,
-      status: r.status || '',
-      method: r.method || '',
-      channel: r.channel || ''
-    }
-  }), [allRows])
-
-  const productLookup = useMemo(() => {
-    const map = {}
-    Object.entries(productData || {}).forEach(([owner, items]) => {
-      (items || []).forEach(p => {
-        const label = `${p.namaProduk} ${p.ukuran} ${p.satuan}`.trim()
-        map[label] = { ...p, owner }
+      .catch(error => {
+        console.error(error)
+        if (!cancelled) setMetrics({})
       })
-    })
-    return map
-  }, [productData])
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [selectedWeekId, topN, selectedWeek?.value, weeks])
 
-  const metrics = useMemo(() => {
-    const itemMap = {}
-    const customerMap = {}
-    const supplierMap = {}
-
-    normalized.forEach(row => {
-      const keyItem = row.produkLabel
-      const qty = Number(row.jumlah) || 0
-      const prodInfo = productLookup[row.produkLabel]
-
-      const hjkUnit = prodInfo ? getAdjustedPrice(prodInfo.hjk ?? prodInfo.data?.hjk ?? prodInfo.harga ?? prodInfo.data?.harga) : 0
-      const hppUnit = prodInfo ? getAdjustedPrice(prodInfo.hpp ?? prodInfo.data?.hpp ?? prodInfo.harga_modal ?? prodInfo.data?.harga_modal) : 0
-
-      const derivedUnit = qty > 0 ? (row.bayar || 0) / qty : 0
-      const unitSelling = hjkUnit > 0 ? hjkUnit : (derivedUnit > 0 ? (derivedUnit < 1000 ? derivedUnit * 1000 : derivedUnit) : 0)
-      const unitCost = hppUnit > 0 ? hppUnit : 0
-
-      const revenue = unitSelling * qty
-      const cost = unitCost * qty
-      const profit = (unitSelling - unitCost) * qty
-
-      if (!itemMap[keyItem]) itemMap[keyItem] = { label: keyItem, qty: 0, revenue: 0, profit: 0 }
-      itemMap[keyItem].qty += qty
-      itemMap[keyItem].revenue += revenue
-      itemMap[keyItem].profit += profit
-
-      const cust = row.pemesan || 'Unknown'
-      if (!customerMap[cust]) customerMap[cust] = { label: cust, qty: 0, spend: 0 }
-      customerMap[cust].qty += qty
-      customerMap[cust].spend += revenue
-
-      const supplierName = (prodInfo && (prodInfo.namaSupplier || prodInfo.owner)) || row.namaSupplier || 'Unknown'
-      if (!supplierMap[supplierName]) supplierMap[supplierName] = { label: supplierName, qty: 0, revenue: 0, cost: 0, profit: 0 }
-      supplierMap[supplierName].qty += qty
-      supplierMap[supplierName].revenue += revenue
-      supplierMap[supplierName].cost += cost
-      supplierMap[supplierName].profit += profit
-    })
-
-    const toSortedArray = (map, sortBy = 'qty') => Object.values(map).sort((a, b) => b[sortBy] - a[sortBy])
-
-    return {
-      topItemsByQty: toSortedArray(itemMap, 'qty'),
-      topItemsByRevenue: toSortedArray(itemMap, 'revenue'),
-      topItemsByProfit: toSortedArray(itemMap, 'profit'),
-      topCustomersByQty: toSortedArray(customerMap, 'qty'),
-      topCustomersBySpend: toSortedArray(customerMap, 'spend'),
-      topSuppliersByQty: toSortedArray(supplierMap, 'qty'),
-      topSuppliersByRevenue: toSortedArray(supplierMap, 'revenue'),
-      topSuppliersByProfit: toSortedArray(supplierMap, 'profit')
-    }
-  }, [normalized, productLookup])
+  const metricList = (key) => (metrics[key] || []).map(row => ({
+    ...row,
+    qty: Number(row.qty || 0),
+    revenue: Number(row.revenue || 0),
+    profit: Number(row.profit || 0),
+    spend: Number(row.spend || 0)
+  }))
 
   const makeBarOption = (title, list, labelKey = 'label', valueKey = 'value') => {
     const top = list.slice(0, topN)
@@ -229,16 +153,16 @@ const BazaarCharts = () => {
     return makeBarOption(title, list, labelKey, valueKey)
   }
 
-  const itemQtyOption = useMemo(() => buildOption(`Produk Terbanyak (Jumlah Terjual) — ${selectedWeek?.label}`, metrics.topItemsByQty.map(i => ({ label: i.label, value: i.qty }))), [metrics, selectedWeek, topN, chartType])
-  const itemRevenueOption = useMemo(() => buildOption(`Produk Terbanyak (Pendapatan) — ${selectedWeek?.label}`, metrics.topItemsByRevenue.map(i => ({ label: i.label, value: i.revenue }))), [metrics, selectedWeek, topN, chartType])
-  const itemProfitOption = useMemo(() => buildOption(`Produk Teratas (Keuntungan) — ${selectedWeek?.label}`, metrics.topItemsByProfit.map(i => ({ label: i.label, value: i.profit }))), [metrics, selectedWeek, topN, chartType])
+  const itemQtyOption = useMemo(() => buildOption(`Produk Terbanyak (Jumlah Terjual) — ${selectedWeek?.label}`, metricList('topItemsByQty').map(i => ({ label: i.label, value: i.qty }))), [metrics, selectedWeek, topN, chartType])
+  const itemRevenueOption = useMemo(() => buildOption(`Produk Terbanyak (Pendapatan) — ${selectedWeek?.label}`, metricList('topItemsByRevenue').map(i => ({ label: i.label, value: i.revenue }))), [metrics, selectedWeek, topN, chartType])
+  const itemProfitOption = useMemo(() => buildOption(`Produk Teratas (Keuntungan) — ${selectedWeek?.label}`, metricList('topItemsByProfit').map(i => ({ label: i.label, value: i.profit }))), [metrics, selectedWeek, topN, chartType])
 
-  const customerQtyOption = useMemo(() => buildOption(`Customer Terbanyak (Jumlah Membeli) — ${selectedWeek?.label}`, metrics.topCustomersByQty.map(i => ({ label: i.label, value: i.qty }))), [metrics, selectedWeek, topN, chartType])
-  const customerSpendOption = useMemo(() => buildOption(`Customer Teratas (Pengeluaran) — ${selectedWeek?.label}`, metrics.topCustomersBySpend.map(i => ({ label: i.label, value: i.spend }))), [metrics, selectedWeek, topN, chartType])
+  const customerQtyOption = useMemo(() => buildOption(`Customer Terbanyak (Jumlah Membeli) — ${selectedWeek?.label}`, metricList('topCustomersByQty').map(i => ({ label: i.label, value: i.qty }))), [metrics, selectedWeek, topN, chartType])
+  const customerSpendOption = useMemo(() => buildOption(`Customer Teratas (Pengeluaran) — ${selectedWeek?.label}`, metricList('topCustomersBySpend').map(i => ({ label: i.label, value: i.spend }))), [metrics, selectedWeek, topN, chartType])
 
-  const supplierQtyOption = useMemo(() => buildOption(`Supplier Terbanyak (Jumlah Terjual) — ${selectedWeek?.label}`, metrics.topSuppliersByQty.map(i => ({ label: i.label, value: i.qty }))), [metrics, selectedWeek, topN, chartType])
-  const supplierRevenueOption = useMemo(() => buildOption(`Supplier Teratas (Pendapatan) — ${selectedWeek?.label}`, metrics.topSuppliersByRevenue.map(i => ({ label: i.label, value: i.revenue }))), [metrics, selectedWeek, topN, chartType])
-  const supplierProfitOption = useMemo(() => buildOption(`Supplier Teratas (Keuntungan) — ${selectedWeek?.label}`, metrics.topSuppliersByProfit.map(i => ({ label: i.label, value: i.profit }))), [metrics, selectedWeek, topN, chartType])
+  const supplierQtyOption = useMemo(() => buildOption(`Supplier Terbanyak (Jumlah Terjual) — ${selectedWeek?.label}`, metricList('topSuppliersByQty').map(i => ({ label: i.label, value: i.qty }))), [metrics, selectedWeek, topN, chartType])
+  const supplierRevenueOption = useMemo(() => buildOption(`Supplier Teratas (Pendapatan) — ${selectedWeek?.label}`, metricList('topSuppliersByRevenue').map(i => ({ label: i.label, value: i.revenue }))), [metrics, selectedWeek, topN, chartType])
+  const supplierProfitOption = useMemo(() => buildOption(`Supplier Teratas (Keuntungan) — ${selectedWeek?.label}`, metricList('topSuppliersByProfit').map(i => ({ label: i.label, value: i.profit }))), [metrics, selectedWeek, topN, chartType])
 
   return (
     <div className="container-fluid mt-4 px-1 px-sm-3 px-md-5">
@@ -340,24 +264,24 @@ const BazaarCharts = () => {
         <>
           {activeTab === 'items' && (
             <Row>
-              <Col md={6}><TopList title="Produk — Jumlah Terjual" data={metrics.topItemsByQty.slice(0, topN).map(i => ({ label: i.label, value: formatNumber(i.qty) }))} /></Col>
-              <Col md={6}><TopList title="Produk — Pendapatan" data={metrics.topItemsByRevenue.slice(0, topN).map(i => ({ label: i.label, value: formatCurrency(i.revenue) }))} /></Col>
-              <Col md={6}><TopList title="Produk — Keuntungan" data={metrics.topItemsByProfit.slice(0, topN).map(i => ({ label: i.label, value: formatCurrency(i.profit) }))} /></Col>
+              <Col md={6}><TopList title="Produk — Jumlah Terjual" data={metricList('topItemsByQty').slice(0, topN).map(i => ({ label: i.label, value: formatNumber(i.qty) }))} /></Col>
+              <Col md={6}><TopList title="Produk — Pendapatan" data={metricList('topItemsByRevenue').slice(0, topN).map(i => ({ label: i.label, value: formatCurrency(i.revenue) }))} /></Col>
+              <Col md={6}><TopList title="Produk — Keuntungan" data={metricList('topItemsByProfit').slice(0, topN).map(i => ({ label: i.label, value: formatCurrency(i.profit) }))} /></Col>
             </Row>
           )}
 
           {activeTab === 'customers' && (
             <Row>
-              <Col md={6}><TopList title="Customer — Jumlah Membeli" data={metrics.topCustomersByQty.slice(0, topN).map(i => ({ label: i.label, value: formatNumber(i.qty) }))} /></Col>
-              <Col md={6}><TopList title="Customer — Pengeluaran" data={metrics.topCustomersBySpend.slice(0, topN).map(i => ({ label: i.label, value: formatCurrency(i.spend) }))} /></Col>
+              <Col md={6}><TopList title="Customer — Jumlah Membeli" data={metricList('topCustomersByQty').slice(0, topN).map(i => ({ label: i.label, value: formatNumber(i.qty) }))} /></Col>
+              <Col md={6}><TopList title="Customer — Pengeluaran" data={metricList('topCustomersBySpend').slice(0, topN).map(i => ({ label: i.label, value: formatCurrency(i.spend) }))} /></Col>
             </Row>
           )}
 
           {activeTab === 'suppliers' && (
             <Row>
-              <Col md={6}><TopList title="Supplier — Jumlah Terjual" data={metrics.topSuppliersByQty.slice(0, topN).map(i => ({ label: i.label, value: formatNumber(i.qty) }))} /></Col>
-              <Col md={6}><TopList title="Supplier — Pendapatan" data={metrics.topSuppliersByRevenue.slice(0, topN).map(i => ({ label: i.label, value: formatCurrency(i.revenue) }))} /></Col>
-              <Col md={6}><TopList title="Supplier — Keuntungan" data={metrics.topSuppliersByProfit.slice(0, topN).map(i => ({ label: i.label, value: formatCurrency(i.profit) }))} /></Col>
+              <Col md={6}><TopList title="Supplier — Jumlah Terjual" data={metricList('topSuppliersByQty').slice(0, topN).map(i => ({ label: i.label, value: formatNumber(i.qty) }))} /></Col>
+              <Col md={6}><TopList title="Supplier — Pendapatan" data={metricList('topSuppliersByRevenue').slice(0, topN).map(i => ({ label: i.label, value: formatCurrency(i.revenue) }))} /></Col>
+              <Col md={6}><TopList title="Supplier — Keuntungan" data={metricList('topSuppliersByProfit').slice(0, topN).map(i => ({ label: i.label, value: formatCurrency(i.profit) }))} /></Col>
             </Row>
           )}
         </>
