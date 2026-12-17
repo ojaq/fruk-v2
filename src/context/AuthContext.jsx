@@ -55,7 +55,10 @@ export const AuthProvider = ({ children }) => {
     setUsers(data)
   }
 
+  const allProductsFetched = useRef(false)
+
   const fetchProducts = async (ownerId) => {
+    if (!ownerId && allProductsFetched.current) return
     try {
       const data = await fetchAllRows(() => {
         let query = supabase
@@ -69,6 +72,7 @@ export const AuthProvider = ({ children }) => {
         setProducts(prev => [...(prev || []).filter(p => p.owner_id !== ownerId), ...data])
       } else {
         setProducts(data)
+        allProductsFetched.current = true
       }
     } catch (error) {
       console.error(error)

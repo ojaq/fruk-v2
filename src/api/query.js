@@ -157,10 +157,10 @@ export async function fetchProductsPage({
   return { data: data || [], count: count || 0 }
 }
 
-export async function fetchProductJenisOptions() {
+export async function fetchProductFilterOptions() {
   const { data, error } = await supabase.rpc('product_filter_options')
   if (error) throw error
-  return (data?.jenis || []).map(jenis => ({ label: jenis, value: jenis }))
+  return data || {}
 }
 
 export async function fetchOfflineSoldQty(announcementId) {

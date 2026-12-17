@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { supabase } from '../supabaseClient'
+import { fetchAllRows, fetchProductFilterOptions, fetchProductsPage, PRODUCT_COLUMNS, useDebouncedValue } from '../api/query'
 import DataTable from 'react-data-table-component'
 import { Button, Col, Input, Label, Row, Modal, ModalHeader, ModalBody, ModalFooter } from 'reactstrap'
 import Swal from 'sweetalert2'
@@ -20,60 +22,111 @@ registerPlugin(
   FilePondPluginImageExifOrientation
 )
 
+const mapProductRow = (p, regById) => {
+  const owner = regById[p.owner_id]
+  return {
+    id: p.id,
+    ownerId: p.owner_id,
+    namaProduk: p.nama_produk,
+    jenisProduk: p.jenis_produk,
+    keterangan: p.keterangan,
+    satuan: p.satuan,
+    ukuran: p.ukuran,
+    hjk: p.hjk,
+    hpp: p.hpp,
+    aktif: p.aktif,
+    imageUrl: p.image_url,
+    isDeleted: p.is_deleted,
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+    namaSupplier: owner?.namaSupplier || owner?.name || null,
+    namaBank: owner?.namaBank || null,
+    noRekening: owner?.noRekening || null,
+    noTelp: owner?.noTelp || null,
+    namaPenerima: owner?.namaPenerima || null,
+    _owner: owner?.name || null
+  }
+}
+
 const MasterSupplier = () => {
-  const { productData, registeredUsers, user, saveProductData, fetchProducts } = useAuth()
-  const [combinedData, setCombinedData] = useState([])
+  const { registeredUsers, user, saveProductData } = useAuth()
+  const [rows, setRows] = useState([])
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(10)
+  const [totalRows, setTotalRows] = useState(0)
   const [searchText, setSearchText] = useState('')
+  const debouncedSearch = useDebouncedValue(searchText)
   const [filterSupplier, setFilterSupplier] = useState(null)
   const [filterJenis, setFilterJenis] = useState(null)
+  const [jenisOptions, setJenisOptions] = useState([])
+  const [namaOptions, setNamaOptions] = useState([])
   const [editModal, setEditModal] = useState(false)
   const [editForm, setEditForm] = useState(null)
   const [editOwner, setEditOwner] = useState(null)
-  const [editIndex, setEditIndex] = useState(null)
   const [loading, setLoading] = useState(false)
   const [file, setFile] = useState([])
   const [imagePreview, setImagePreview] = useState({ open: false, url: '' })
-  const [editingRow, setEditingRow] = useState(null)
-
-  useEffect(() => {
-    fetchProducts()
-  }, [])
-
-  const allProducts = Object.values(productData).flat()
-  const uniqueNamaProduk = [...new Set(allProducts.map(d => d.namaProduk))].sort((a, b) => a.localeCompare(b))
-  const uniqueJenisProduk = [...new Set(allProducts.map(d => d.jenisProduk))].sort((a, b) => a.localeCompare(b))
-
   const [showNamaSuggestions, setShowNamaSuggestions] = useState(false)
 
-  useEffect(() => {
-    const all = []
-    Object.entries(productData).forEach(([username, items]) => {
-      const userObj = registeredUsers.find(u => u.name === username)
-      items.forEach((item, i) => {
-        if (item.aktif) {
-          all.push({
-            ...item,
-            namaSupplier: item.namaSupplier || userObj?.profile?.namaSupplier || userObj?.name || username,
-            namaBank: item.namaBank,
-            namaPenerima: item.namaPenerima,
-            noRekening: item.noRekening,
-            noTelp: item.noTelp,
-            _owner: username,
-            _index: i
-          })
-        }
+  const regById = useMemo(() => {
+    const map = {}
+    ;(registeredUsers || []).forEach(u => { map[u.id] = u })
+    return map
+  }, [registeredUsers])
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const { data, count } = await fetchProductsPage({
+        ownerId: filterSupplier?.value || undefined,
+        search: debouncedSearch,
+        jenis: filterJenis?.value || undefined,
+        aktif: true,
+        page,
+        perPage
       })
-    })
-    all.sort((a, b) => (a.namaSupplier || '').toLowerCase().localeCompare((b.namaSupplier || '').toLowerCase()))
-    setCombinedData(all)
-  }, [productData, registeredUsers])
+      setRows((data || []).map(p => mapProductRow(p, regById)))
+      setTotalRows(count || 0)
+    } catch (error) {
+      console.error(error)
+      Swal.fire('Error', 'Gagal mengambil produk', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }, [page, perPage, debouncedSearch, filterSupplier, filterJenis, regById])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, filterSupplier, filterJenis])
+
+  useEffect(() => {
+    fetchProductFilterOptions()
+      .then(data => {
+        setJenisOptions((data.jenis || []).map(j => ({ label: j, value: j })))
+        setNamaOptions(data.nama || [])
+      })
+      .catch(error => console.error(error))
+  }, [])
+
+  const getOwnerProducts = async (ownerName) => {
+    const owner = (registeredUsers || []).find(u => u.name === ownerName)
+    if (!owner) throw new Error('Owner not found')
+    const raw = await fetchAllRows(() => supabase
+      .from('products')
+      .select(PRODUCT_COLUMNS)
+      .eq('owner_id', owner.id)
+      .eq('is_deleted', false))
+    return raw.map(p => mapProductRow(p, regById))
+  }
 
   const handleEdit = (row) => {
     setEditForm({ ...row })
     setFile([])
     setEditOwner(row._owner)
-    setEditIndex(row._index)
-    setEditingRow(row)
     setEditModal(true)
   }
 
@@ -99,9 +152,12 @@ const MasterSupplier = () => {
 
     setLoading(true)
     try {
-      const updatedList = [...(productData[row._owner] || [])]
-      updatedList[row._index].aktif = isActivating
+      const updatedList = await getOwnerProducts(row._owner)
+      const idx = updatedList.findIndex(p => p.id === row.id)
+      if (idx === -1) throw new Error('Data tidak ditemukan')
+      updatedList[idx].aktif = isActivating
       await saveProductData(row._owner, updatedList)
+      await load()
 
       const actionText = isActivating ? 'diaktifkan' : 'dinonaktifkan'
       const revertStatus = !isActivating
@@ -116,9 +172,13 @@ const MasterSupplier = () => {
       })
 
       if (result.isConfirmed) {
-        const revertedList = [...(productData[row._owner] || [])]
-        revertedList[row._index].aktif = revertStatus
-        await saveProductData(row._owner, revertedList)
+        const revertedList = await getOwnerProducts(row._owner)
+        const revertIdx = revertedList.findIndex(p => p.id === row.id)
+        if (revertIdx !== -1) {
+          revertedList[revertIdx].aktif = revertStatus
+          await saveProductData(row._owner, revertedList)
+          await load()
+        }
         Swal.fire('Dibatalkan', `Status produk dikembalikan ke sebelumnya.`, 'info')
       }
     } catch (error) {
@@ -148,31 +208,19 @@ const MasterSupplier = () => {
           return
         }
       }
-      const updatedList = [...(productData[editOwner] || [])]
-      let actualIndex = editIndex
-      if (editingRow) {
-        actualIndex = updatedList.findIndex(item =>
-          item.namaProduk === editingRow.namaProduk &&
-          item.jenisProduk === editingRow.jenisProduk &&
-          item.ukuran === editingRow.ukuran &&
-          item.satuan === editingRow.satuan &&
-          item.hpp === editingRow.hpp &&
-          item.hjk === editingRow.hjk &&
-          (item.keterangan || '') === (editingRow.keterangan || '') &&
-          (item.imageUrl || '') === (editingRow.imageUrl || '')
-        )
-      }
-      if (actualIndex !== null && actualIndex !== -1 && updatedList[actualIndex]) {
+      const updatedList = await getOwnerProducts(editOwner)
+      const actualIndex = updatedList.findIndex(item => item.id === editForm.id)
+      if (actualIndex !== -1) {
         updatedList[actualIndex] = { ...editForm, imageUrl }
         await saveProductData(editOwner, updatedList)
+        await load()
         setEditModal(false)
-        setEditingRow(null)
         Swal.fire('Berhasil', 'Data produk berhasil diupdate', 'success')
       } else {
         updatedList.push({ ...editForm, imageUrl })
         await saveProductData(editOwner, updatedList)
+        await load()
         setEditModal(false)
-        setEditingRow(null)
         Swal.fire('Berhasil', 'Data produk berhasil ditambahkan', 'success')
       }
     } catch (err) {
@@ -194,13 +242,14 @@ const MasterSupplier = () => {
     if (!result.isConfirmed) return
     setLoading(true)
     try {
-      const owner = row._owner
-      const ownerProducts = [...(productData[owner] || [])]
-      if (row._index == null || ownerProducts[row._index] == null) {
+      const ownerProducts = await getOwnerProducts(row._owner)
+      const target = ownerProducts.find(p => p.id === row.id)
+      if (!target) {
         throw new Error('Data tidak ditemukan')
       }
-      ownerProducts[row._index].isDeleted = true
-      await saveProductData(owner, ownerProducts)
+      target.isDeleted = true
+      await saveProductData(row._owner, ownerProducts)
+      await load()
       Swal.fire('Dihapus!', `Produk "${row.namaProduk}" berhasil dihapus.`, 'success')
     } catch (error) {
       console.error('Error deleting product:', error)
@@ -211,7 +260,7 @@ const MasterSupplier = () => {
   }
 
   const columns = [
-    { name: 'No', selector: (row, i) => i + 1, width: '60px', wrap: true },
+    { name: 'No', selector: (row, i) => (page - 1) * perPage + i + 1, width: '60px', wrap: true },
     { name: 'Nama Supplier', selector: row => row.namaSupplier, wrap: true },
     { name: 'Nama Produk', selector: row => row.namaProduk, wrap: true },
     {
@@ -231,7 +280,6 @@ const MasterSupplier = () => {
     {
       name: 'Detail Produk',
       selector: row => { return `${row.jenisProduk} ${row.ukuran} ${row.satuan}` },
-      sortable: true,
       wrap: true
     },
     {
@@ -242,7 +290,6 @@ const MasterSupplier = () => {
         const adjustedValue = hpp < 1000 ? hpp * 1000 : hpp
         return `Rp${adjustedValue.toLocaleString('id-ID', { maximumFractionDigits: 0 })}`
       },
-      sortable: true,
       wrap: true
     },
     {
@@ -253,7 +300,6 @@ const MasterSupplier = () => {
         const adjustedValue = hjk < 1000 ? hjk * 1000 : hjk
         return `Rp${adjustedValue.toLocaleString('id-ID', { maximumFractionDigits: 0 })}`
       },
-      sortable: true,
       width: "120px",
       wrap: true
     },
@@ -283,19 +329,19 @@ const MasterSupplier = () => {
       }] : [])
   ]
 
-  const supplierOptions = [...new Set(combinedData.map(d => d.namaSupplier))].map(s => ({ label: s, value: s }))
-  const jenisOptions = [...new Set(combinedData.map(d => d.jenisProduk))].map(j => ({ label: j, value: j }))
+  const supplierOptions = useMemo(() => {
+    const seen = new Set()
+    const opts = []
+    ;(registeredUsers || []).forEach(u => {
+      const label = u.namaSupplier || u.name
+      if (!label || seen.has(label)) return
+      seen.add(label)
+      opts.push({ label, value: u.id })
+    })
+    return opts
+  }, [registeredUsers])
 
-  const filtered = combinedData.filter(item => {
-    const matchesSearch = Object.values(item).some(val =>
-      String(val).toLowerCase().includes(searchText.toLowerCase())
-    )
-    const matchesSupplier = filterSupplier ? item.namaSupplier === filterSupplier.value : true
-    const matchesJenis = filterJenis ? item.jenisProduk === filterJenis.value : true
-    return matchesSearch && matchesSupplier && matchesJenis
-  })
-
-  const filteredNamaProduk = uniqueNamaProduk.filter(n =>
+  const filteredNamaProduk = (namaOptions || []).filter(n =>
     n.toLowerCase().includes((editForm?.namaProduk || '').toLowerCase())
   )
 
@@ -349,10 +395,18 @@ const MasterSupplier = () => {
       <div className="border overflow-auto" style={{ minHeight: 200 }}>
         <DataTable
           columns={columns}
-          data={filtered}
+          data={rows}
           pagination
-          paginationPerPage={10}
+          paginationServer
+          paginationTotalRows={totalRows}
+          paginationPerPage={perPage}
           paginationRowsPerPageOptions={[10, 25, 50, 100]}
+          onChangePage={nextPage => setPage(nextPage)}
+          onChangeRowsPerPage={(nextPerPage, nextPage) => {
+            setPerPage(nextPerPage)
+            setPage(nextPage)
+          }}
+          progressPending={loading}
           noDataComponent="Belum ada data supplier aktif"
           responsive
           highlightOnHover
@@ -363,7 +417,7 @@ const MasterSupplier = () => {
       {editModal && (
         <Modal isOpen={editModal} toggle={() => setEditModal(!editModal)} centered size="lg">
           <ModalHeader toggle={() => setEditModal(!editModal)}>
-            {editIndex !== null ? 'Edit Produk' : 'Tambah Produk'}
+            {editForm?.id ? 'Edit Produk' : 'Tambah Produk'}
           </ModalHeader>
           <ModalBody>
             <Row className="mb-2">

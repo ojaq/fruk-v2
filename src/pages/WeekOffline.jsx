@@ -85,19 +85,19 @@ const WeekOffline = () => {
     name.toLowerCase().includes((form.pemesan || '').toLowerCase())
   )
 
+  const currentAnnouncement = useMemo(() => {
+    return (bazaarData.announcements || []).find(a => a.weekCode === sheetName)
+  }, [bazaarData, sheetName])
+
   useEffect(() => {
-    fetchProducts()
-  }, [])
+    if (bazaarData && !currentAnnouncement) fetchProducts()
+  }, [bazaarData, currentAnnouncement])
 
   useEffect(() => {
     const weekId = weeks.find(w => w.week_code === sheetName)?.id
     if (isAllWeek) fetchOrdersByChannel('offline')
     else if (weekId) fetchOrdersForWeek(weekId)
   }, [weeks, sheetName, isAllWeek])
-
-  const currentAnnouncement = useMemo(() => {
-    return (bazaarData.announcements || []).find(a => a.weekCode === sheetName)
-  }, [bazaarData, sheetName])
 
   useEffect(() => {
     if (currentAnnouncement?.id) ensureAnnouncementProducts(currentAnnouncement.id)

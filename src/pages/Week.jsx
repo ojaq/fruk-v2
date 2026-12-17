@@ -110,8 +110,8 @@ const Week = () => {
   }
 
   useEffect(() => {
-    fetchProducts()
-  }, [])
+    if (bazaarData && !currentAnnouncement) fetchProducts()
+  }, [bazaarData, currentAnnouncement])
 
   useEffect(() => {
     if (currentAnnouncement?.id) ensureAnnouncementProducts(currentAnnouncement.id)
