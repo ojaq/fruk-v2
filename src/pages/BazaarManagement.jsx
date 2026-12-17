@@ -9,6 +9,7 @@ import moment from 'moment'
 import 'moment/locale/id'
 moment.locale('id')
 import { supabase } from '../supabaseClient'
+import { useDebouncedValue } from '../api/query'
 
 const MONTHS_ID = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -37,7 +38,7 @@ function formatPrice(val) {
 }
 
 const BazaarManagement = () => {
-  const { user, bazaarData, saveBazaarData, registeredUsers, fetchRegistrations /*, logBazaarAction*/ } = useAuth()
+  const { user, bazaarData, saveBazaarData, registeredUsers, fetchRegistrationsPage, fetchRegistrationCounts /*, logBazaarAction*/ } = useAuth()
   const [registrations, setRegistrations] = useState([])
   const [announcements, setAnnouncements] = useState([])
   const [modalOpen, setModalOpen] = useState(false)
@@ -46,6 +47,11 @@ const BazaarManagement = () => {
   const [editIndex, setEditIndex] = useState(null)
   const [loading, setLoading] = useState(false)
   const [searchText, setSearchText] = useState('')
+  const debouncedSearch = useDebouncedValue(searchText)
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(10)
+  const [totalRows, setTotalRows] = useState(0)
+  const [stats, setStats] = useState({ total: 0, pending: 0, approved: 0, rejected: 0, online: 0, offline: 0 })
   const [filterAnnouncement, setFilterAnnouncement] = useState([])
   const [filterStatus, setFilterStatus] = useState([])
   const [editingRegistration, setEditingRegistration] = useState(null)
@@ -63,15 +69,53 @@ const BazaarManagement = () => {
   })
 
   useEffect(() => {
-    fetchRegistrations()
-  }, [])
-
-  useEffect(() => {
     if (bazaarData) {
-      setRegistrations((bazaarData.registrations || []).filter(Boolean))
       setAnnouncements((bazaarData.announcements || []).filter(Boolean))
     }
   }, [bazaarData])
+
+  const regFilters = {
+    statuses: filterStatus.map(f => f.value),
+    announcementIds: filterAnnouncement.map(f => f.value),
+    participation: filterParticipation === 'all' ? undefined : filterParticipation,
+    search: debouncedSearch
+  }
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, filterAnnouncement, filterStatus, filterParticipation])
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      setLoading(true)
+      try {
+        const { data, count } = await fetchRegistrationsPage({
+          page,
+          perPage,
+          ...regFilters
+        })
+        if (cancelled) return
+        setRegistrations(data || [])
+        setTotalRows(count || 0)
+      } catch (error) {
+        console.error(error)
+        if (!cancelled) Swal.fire('Error', 'Gagal mengambil pendaftaran', 'error')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    load()
+    return () => { cancelled = true }
+  }, [page, perPage, debouncedSearch, filterAnnouncement, filterStatus, filterParticipation])
+
+  useEffect(() => {
+    let cancelled = false
+    fetchRegistrationCounts(regFilters)
+      .then(c => { if (!cancelled) setStats(c) })
+      .catch(error => console.error(error))
+    return () => { cancelled = true }
+  }, [debouncedSearch, filterAnnouncement, filterStatus, filterParticipation])
 
   const handleSave = async () => {
     setLoading(true)
@@ -639,14 +683,13 @@ const BazaarManagement = () => {
   const columns = [
     {
       name: 'No',
-      selector: (row, i) => i + 1,
+      selector: (row, i) => (page - 1) * perPage + i + 1,
       width: '60px',
       wrap: true
     },
     {
       name: 'Supplier',
       selector: row => row?.supplierName,
-      sortable: true,
       wrap: true
     },
     {
@@ -655,7 +698,6 @@ const BazaarManagement = () => {
         const announcement = announcements.find(a => a?.id === row?.announcementId)
         return announcement ? announcement.title : 'N/A'
       },
-      sortable: true,
       wrap: true
     },
     {
@@ -667,7 +709,6 @@ const BazaarManagement = () => {
     {
       name: 'Jumlah Produk',
       selector: row => getRegistrationProductCount(row),
-      sortable: true,
       width: '150px',
       wrap: true
     },
@@ -680,7 +721,6 @@ const BazaarManagement = () => {
     {
       name: 'Tanggal Daftar',
       selector: row => formatDateID(row?.createdAt),
-      sortable: true,
       width: '150px',
       wrap: true
     },
@@ -725,35 +765,17 @@ const BazaarManagement = () => {
     { label: 'Ditolak', value: 'rejected' }
   ]
 
-  const filteredData = (registrations || []).filter(item => {
-    const announcement = (announcements || []).find(a => a?.id === item?.announcementId)
-    const announcementTitle = announcement ? announcement.title : ''
-    const loweredSearch = (searchText || '').toLowerCase()
-    const matchSearch = (announcementTitle || '').toLowerCase().includes(loweredSearch) ||
-      ((item?.supplierName || '').toLowerCase().includes(loweredSearch)) ||
-      ((item?.notes || '').toLowerCase().includes(loweredSearch))
-    const matchAnnouncement = filterAnnouncement.length > 0 ? filterAnnouncement.some(f => item?.announcementId === f.value) : true
-    const matchStatus = filterStatus.length > 0 ? filterStatus.some(f => item?.status === f.value) : true
-    const matchParticipation =
-      filterParticipation === 'all' ? true :
-        filterParticipation === 'online' ? item?.participateOnline :
-          filterParticipation === 'offline' ? item?.participateOffline : true
-    return matchSearch && matchAnnouncement && matchStatus && matchParticipation
-  }).sort((a, b) => {
-    return new Date(b.created_at || b.createdAt || 0) - new Date(a.created_at || a.createdAt || 0)
-  })
+  const filteredData = registrations || []
+  const onlineCount = stats.online
+  const offlineCount = stats.offline
 
-  const stats = {
-    total: filteredData.length,
-    pending: filteredData.filter(r => r?.status === 'pending').length,
-    approved: filteredData.filter(r => r?.status === 'approved').length,
-    rejected: filteredData.filter(r => r?.status === 'rejected').length
-  }
-  const onlineCount = filteredData.filter(r => r?.participateOnline).length
-  const offlineCount = filteredData.filter(r => r?.participateOffline).length
-
-  const handleExportCSV = () => {
+  const handleExportCSV = async () => {
     try {
+      const { data: exportRegs } = await fetchRegistrationsPage({
+        paginate: false,
+        ...regFilters
+      })
+      const exportData = (exportRegs || []).filter(r => r?.status === 'approved')
       const headers = [
         'Nama Supplier',
         'Bazaar',
@@ -776,7 +798,7 @@ const BazaarManagement = () => {
 
       const csvRows = [headers.join(',')]
 
-      filteredData.filter(r => r?.status === 'approved').forEach(registration => {
+      exportData.forEach(registration => {
         const announcement = announcements.find(a => a?.id === registration?.announcementId)
         const bazaarTitle = announcement ? announcement.title : 'N/A'
         const regInfo = [
@@ -1015,8 +1037,15 @@ const BazaarManagement = () => {
           columns={columns}
           data={filteredData}
           pagination
-          paginationPerPage={10}
+          paginationServer
+          paginationTotalRows={totalRows}
+          paginationPerPage={perPage}
           paginationRowsPerPageOptions={[10, 25, 50, 100]}
+          onChangePage={nextPage => setPage(nextPage)}
+          onChangeRowsPerPage={(nextPerPage, nextPage) => {
+            setPerPage(nextPerPage)
+            setPage(nextPage)
+          }}
           noDataComponent="Belum ada pendaftaran bazaar"
           responsive
           highlightOnHover

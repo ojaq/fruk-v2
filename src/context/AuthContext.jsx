@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import Swal from 'sweetalert2'
-import { fetchAllRows, fetchOrdersList, ORDER_COLUMNS, PRODUCT_COLUMNS } from '../api/query'
+import { fetchAllRows, fetchOrdersList, ORDER_COLUMNS, PRODUCT_COLUMNS, sanitizeIlike } from '../api/query'
 
 const AuthContext = createContext()
 export const useAuth = () => useContext(AuthContext)
@@ -22,6 +22,57 @@ const REGISTRATION_COLUMNS = `
     is_active, is_deleted, created_at
   )
 `
+
+const mapRegistrationRow = (r, users) => {
+  const supplier = users.find(u => u.id === r.supplier_id)
+  const reviewer = users.find(u => u.id === r.reviewed_by)
+
+  return {
+    id: r.id,
+    announcementId: r.announcement_id,
+    supplierId: r.supplier_id,
+    supplierName: supplier?.nama_supplier || supplier?.name || null,
+
+    status: r.status,
+    notes: r.notes,
+    adminNotes: r.adminNotes,
+
+    participateOnline: r.participate_online,
+    participateOffline: r.participate_offline,
+    useSameProducts: r.use_same_products,
+    offlineStock: r.offline_stock,
+
+    reviewedBy: reviewer?.name || null,
+
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    isDeleted: r.is_deleted || false,
+
+    registrationProducts: (r.registration_products || [])
+      .filter(p => !p.is_deleted)
+      .map(p => ({
+        id: p.id,
+        registrationId: p.registration_id,
+        channel: p.channel,
+
+        namaProduk: p.nama_produk,
+        jenisProduk: p.jenis_produk,
+        keterangan: p.keterangan,
+        satuan: p.satuan,
+        ukuran: p.ukuran,
+        hjk: p.hjk,
+        hpp: p.hpp,
+        imageUrl: p.image_url,
+        offline_stock: p.offline_stock,
+
+        productId: p.product_id,
+
+        isActive: p.is_active,
+        isDeleted: p.is_deleted,
+        createdAt: p.created_at
+      }))
+  }
+}
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null)
@@ -213,56 +264,7 @@ export const AuthProvider = ({ children }) => {
       }
     })
 
-    const regs = (registrations || []).map(r => {
-      const supplier = users.find(u => u.id === r.supplier_id)
-      const reviewer = users.find(u => u.id === r.reviewed_by)
-
-      return {
-        id: r.id,
-        announcementId: r.announcement_id,
-        supplierId: r.supplier_id,
-        supplierName: supplier?.nama_supplier || supplier?.name || null,
-
-        status: r.status,
-        notes: r.notes,
-        adminNotes: r.adminNotes,
-
-        participateOnline: r.participate_online,
-        participateOffline: r.participate_offline,
-        useSameProducts: r.use_same_products,
-        offlineStock: r.offline_stock,
-
-        reviewedBy: reviewer?.name || null,
-
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
-        isDeleted: r.is_deleted || false,
-
-        registrationProducts: (r.registration_products || [])
-          .filter(p => !p.is_deleted)
-          .map(p => ({
-            id: p.id,
-            registrationId: p.registration_id,
-            channel: p.channel,
-
-            namaProduk: p.nama_produk,
-            jenisProduk: p.jenis_produk,
-            keterangan: p.keterangan,
-            satuan: p.satuan,
-            ukuran: p.ukuran,
-            hjk: p.hjk,
-            hpp: p.hpp,
-            imageUrl: p.image_url,
-            offline_stock: p.offline_stock,
-
-            productId: p.product_id,
-
-            isActive: p.is_active,
-            isDeleted: p.is_deleted,
-            createdAt: p.created_at
-          }))
-      }
-    })
+    const regs = (registrations || []).map(r => mapRegistrationRow(r, users))
 
     setBazaarData({
       announcements: anns,
@@ -770,6 +772,99 @@ export const AuthProvider = ({ children }) => {
     }
   }
 
+  const applyRegistrationFilters = (query, { statuses, announcementIds, participation, search } = {}) => {
+    let q = query.eq('is_deleted', false)
+
+    if (statuses?.length) q = q.in('status', statuses)
+    if (announcementIds?.length) q = q.in('announcement_id', announcementIds)
+    if (participation === 'online') q = q.eq('participate_online', true)
+    if (participation === 'offline') q = q.eq('participate_offline', true)
+
+    const term = sanitizeIlike(search)
+    if (term) {
+      const pattern = `%${term}%`
+      const lowered = term.toLowerCase()
+      const orParts = [`notes.ilike.${pattern}`]
+
+      const supplierIds = (users || [])
+        .filter(u =>
+          (u.name || '').toLowerCase().includes(lowered) ||
+          (u.nama_supplier || '').toLowerCase().includes(lowered)
+        )
+        .map(u => u.id)
+      if (supplierIds.length) orParts.push(`supplier_id.in.(${supplierIds.join(',')})`)
+
+      const annIds = (announcements || [])
+        .filter(a => (a.title || '').toLowerCase().includes(lowered))
+        .map(a => a.id)
+      if (annIds.length) orParts.push(`announcement_id.in.(${annIds.join(',')})`)
+
+      q = q.or(orParts.join(','))
+    }
+
+    return q
+  }
+
+  const fetchRegistrationsPage = async ({
+    page = 1,
+    perPage = 10,
+    paginate = true,
+    statuses,
+    announcementIds,
+    participation,
+    search
+  } = {}) => {
+    const filters = { statuses, announcementIds, participation, search }
+    const makeQuery = () => applyRegistrationFilters(
+      supabase
+        .from('registrations')
+        .select(REGISTRATION_COLUMNS)
+        .order('created_at', { ascending: false }),
+      filters
+    )
+
+    if (!paginate) {
+      const rows = await fetchAllRows(makeQuery)
+      return { data: rows.map(r => mapRegistrationRow(r, users)), count: null }
+    }
+
+    const from = (page - 1) * perPage
+    const to = from + perPage - 1
+    const { data, error, count } = await makeQuery().range(from, to)
+    if (error) throw error
+    return {
+      data: (data || []).map(r => mapRegistrationRow(r, users)),
+      count: count || 0
+    }
+  }
+
+  const fetchRegistrationCounts = async (filters = {}) => {
+    const countQuery = (extra = {}) => applyRegistrationFilters(
+      supabase
+        .from('registrations')
+        .select('id', { count: 'exact', head: true }),
+      { ...filters, ...extra }
+    )
+
+    const [total, pending, approved, rejected, online, offline] = await Promise.all([
+      countQuery(),
+      countQuery({ statuses: ['pending'] }),
+      countQuery({ statuses: ['approved'] }),
+      countQuery({ statuses: ['rejected'] }),
+      countQuery({ participation: 'online' }),
+      countQuery({ participation: 'offline' })
+    ])
+
+    return {
+      total: total.count || 0,
+      pending: pending.count || 0,
+      approved: approved.count || 0,
+      rejected: rejected.count || 0,
+      online: online.count || 0,
+      offline: offline.count || 0
+    }
+  }
+
   const mergeRegistrations = (rows) => {
     setRegistrations(prev => {
       const next = new Map((prev || []).map(r => [r.id, r]))
@@ -1041,7 +1136,9 @@ export const AuthProvider = ({ children }) => {
       toggleProfileModal,
       fetchWeeks,
       fetchAnnouncements,
-      fetchRegistrations
+      fetchRegistrations,
+      fetchRegistrationsPage,
+      fetchRegistrationCounts
     }}>
       {children}
     </AuthContext.Provider>
