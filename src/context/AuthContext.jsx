@@ -818,7 +818,7 @@ export const AuthProvider = ({ children }) => {
     const makeQuery = () => applyRegistrationFilters(
       supabase
         .from('registrations')
-        .select(REGISTRATION_COLUMNS)
+        .select(REGISTRATION_COLUMNS, paginate ? { count: 'exact' } : undefined)
         .order('created_at', { ascending: false }),
       filters
     )
